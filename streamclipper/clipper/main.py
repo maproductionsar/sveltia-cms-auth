@@ -27,6 +27,12 @@ pipeline.monitor = monitor
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.seed_rules()
+    from .editor import missing_ffmpeg_features
+
+    missing = missing_ffmpeg_features()
+    if missing:
+        db.log("ffmpeg is missing features clips need: " + ", ".join(missing)
+               + " - reinstall it with `brew reinstall ffmpeg`", "error")
     # edits cut off by a restart go back in the queue (their recording is on disk); captures can't resume
     db.ex("UPDATE clips SET status='queued', stage='re-queued after restart' "
           "WHERE status='processing' AND source_path IS NOT NULL")

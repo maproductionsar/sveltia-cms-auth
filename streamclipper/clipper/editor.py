@@ -18,35 +18,42 @@ CAM_H = 640
 GAME_H = H - CAM_H
 
 
-def _ass_time(t: float) -> str:
-    t = max(0.0, t)
-    return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
+# ---------- captions ----------
+# Drawn with Pillow and laid over the video with ffmpeg's core `overlay` filter, so they work with any
+# ffmpeg build (Homebrew's ffmpeg ships without libass, i.e. without the `subtitles` filter).
+
+YELLOW, WHITE, BLACK = (255, 240, 0, 255), (255, 255, 255, 255), (0, 0, 0, 255)
+FONT_CANDIDATES = [
+    "/System/Library/Fonts/Supplemental/Arial Black.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "/Library/Fonts/Arial Bold.ttf",
+    "C:/Windows/Fonts/ariblk.ttf",
+    "C:/Windows/Fonts/arialbd.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+]
+_fonts: dict = {}
 
 
-def _esc(text: str) -> str:
-    return text.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
+def _font(size: int):
+    from PIL import ImageFont
+
+    if size not in _fonts:
+        for path in FONT_CANDIDATES:
+            if Path(path).exists():
+                try:
+                    _fonts[size] = ImageFont.truetype(path, size)
+                    break
+                except OSError:
+                    continue
+        else:
+            _fonts[size] = ImageFont.load_default(size=size)
+    return _fonts[size]
 
 
-def build_ass(words: list[dict], start: float, end: float, hook: str, caption_y: int) -> str:
-    head = f"""[Script Info]
-ScriptType: v4.00+
-PlayResX: {W}
-PlayResY: {H}
-WrapStyle: 0
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,DejaVu Sans,86,&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,7,3,5,60,60,0,1
-Style: Hook,DejaVu Sans,72,&H0000F0FF,&H0000F0FF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,6,3,8,60,60,120,1
-
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    lines = []
-    if hook:
-        lines.append(f"Dialogue: 1,{_ass_time(0)},{_ass_time(2.2)},Hook,,0,0,0,,{{\\fad(0,250)}}{_esc(hook.upper())}")
+def caption_events(words: list[dict], start: float, end: float) -> list[tuple[float, float, list[tuple[str, tuple]]]]:
+    """Word groups of up to 3, current word highlighted: [(t0, t1, [(word, colour), ...]), ...]."""
     clip_words = [w for w in words if w["e"] > start and w["s"] < end and w["w"]]
-    # groups of up to 3 words, current word highlighted
     groups, cur = [], []
     for w in clip_words:
         cur.append(w)
@@ -55,16 +62,88 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             cur = []
     if cur:
         groups.append(cur)
+    events = []
     for g in groups:
         for i, w in enumerate(g):
-            s = w["s"] - start
-            e = (g[i + 1]["s"] if i + 1 < len(g) else w["e"] + 0.15) - start
-            text = " ".join(
-                (f"{{\\c&H0000F0FF&}}{_esc(x['w'].upper())}{{\\c&H00FFFFFF&}}" if j == i else _esc(x["w"].upper()))
-                for j, x in enumerate(g)
-            )
-            lines.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Cap,,0,0,0,,{{\\pos({W // 2},{caption_y})}}{text}")
-    return head + "\n".join(lines) + "\n"
+            t0 = max(0.0, w["s"] - start)
+            t1 = max(t0 + 0.05, (g[i + 1]["s"] if i + 1 < len(g) else w["e"] + 0.15) - start)
+            events.append((t0, t1, [(x["w"].upper(), YELLOW if j == i else WHITE) for j, x in enumerate(g)]))
+    return events
+
+
+def _draw_line(draw, runs: list[tuple[str, tuple]], y: int, size: int, stroke: int) -> None:
+    font = _font(size)
+    space = draw.textlength(" ", font=font)
+    widths = [draw.textlength(t, font=font) for t, _ in runs]
+    total = sum(widths) + space * (len(runs) - 1)
+    if total > W - 100 and size > 40:  # shrink long lines to fit
+        return _draw_line(draw, runs, y, int(size * (W - 100) / total), stroke)
+    x = (W - total) / 2
+    for (text, colour), w in zip(runs, widths):
+        draw.text((x, y), text, font=font, fill=colour, anchor="lm", stroke_width=stroke, stroke_fill=BLACK)
+        x += w + space
+
+
+def write_caption_track(folder: Path, words: list[dict], start: float, end: float, hook: str,
+                        caption_y: int) -> Path:
+    """Writes one transparent PNG per caption change plus an ffconcat list; returns the list file."""
+    from PIL import Image, ImageDraw
+
+    dur = end - start
+    events = [(t0, min(t1, dur), runs, "cap") for t0, t1, runs in caption_events(words, start, end) if t0 < dur]
+    if hook:
+        events.append((0.0, min(2.2, dur), [(hook.upper(), YELLOW)], "hook"))
+    cuts = sorted({0.0, dur, *(e[0] for e in events), *(e[1] for e in events)})
+    capdir = folder / "captions"
+    capdir.mkdir(exist_ok=True)
+    for old in capdir.glob("*.png"):
+        old.unlink()
+    lines = ["ffconcat version 1.0"]
+    frame = 0
+    for a, b in zip(cuts, cuts[1:]):
+        if b - a < 0.01:
+            continue
+        mid = (a + b) / 2
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        for t0, t1, runs, kind in events:
+            if t0 <= mid < t1:
+                if kind == "hook":
+                    _draw_line(draw, runs, 160, 72, 6)
+                else:
+                    _draw_line(draw, runs, caption_y, 86, 7)
+        name = f"c{frame:04d}.png"
+        img.save(capdir / name, optimize=False, compress_level=1)
+        lines += [f"file 'captions/{name}'", f"duration {b - a:.3f}"]
+        frame += 1
+    if frame == 0:
+        Image.new("RGBA", (W, H), (0, 0, 0, 0)).save(capdir / "c0000.png")
+        lines += ["file 'captions/c0000.png'", f"duration {dur:.3f}"]
+        frame = 1
+    lines.append(lines[-2])  # concat demuxer needs the last file repeated to honour its duration
+    track = folder / "captions.ffconcat"
+    track.write_text("\n".join(lines) + "\n")
+    return track
+
+
+REQUIRED_FILTERS = ("overlay", "vstack", "boxblur", "eq", "crop", "scale", "split", "fps", "format", "setsar",
+                    "loudnorm", "amix", "adelay", "aresample", "freezedetect", "blackdetect", "silencedetect")
+
+
+def missing_ffmpeg_features() -> list[str]:
+    import subprocess
+
+    try:
+        out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
+        enc = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+    except FileNotFoundError:
+        return ["ffmpeg (not installed)"]
+    have = {line.split()[1] for line in out.splitlines() if len(line.split()) > 2}
+    missing = [f for f in REQUIRED_FILTERS if f not in have]
+    for codec in ("libx264", "aac"):
+        if f" {codec} " not in enc:
+            missing.append(f"{codec} encoder")
+    return missing
 
 
 def render(source: Path, out: Path, start: float, end: float, cam: dict | None, words: list[dict],
@@ -92,19 +171,19 @@ def render(source: Path, out: Path, start: float, end: float, cam: dict | None, 
         )
         caption_y = int(H * 0.72)
     out.parent.mkdir(parents=True, exist_ok=True)
-    ass = out.with_suffix(".ass")
-    ass.write_text(build_ass(words, start, end, hook, caption_y))
-    # Reference the captions by bare file name and run ffmpeg from that folder: filter arguments are
-    # parsed by ffmpeg itself, and paths with spaces/colons/quotes (e.g. "/Volumes/T7 Blue/...")
-    # break that parsing on some ffmpeg versions.
-    video += f"[stk]subtitles=filename={ass.name},fps=30,format=yuv420p[v]"
+    # The caption track is referenced relative to the clip folder (ffmpeg runs there), so paths with
+    # spaces/colons/quotes such as "/Volumes/T7 Blue/..." never reach ffmpeg's filter parser.
+    track = write_caption_track(out.parent, words, start, end, hook, caption_y)
+    video += ("[1:v]format=rgba[caps];[stk][caps]overlay=0:0:format=auto:eof_action=repeat,"
+              "fps=30,format=yuv420p[v]")
 
-    inputs = ["-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(source)]
+    inputs = ["-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(source),
+              "-f", "concat", "-safe", "0", "-i", track.name]
     sfx = [f for f in SFX_DIR.glob("*") if f.suffix.lower() in (".mp3", ".wav", ".ogg", ".m4a")]
     if sfx and p is not None:
         inputs += ["-i", str(random.choice(sfx).resolve())]
         delay = int(max(0.0, p) * 1000)
-        audio = (f"[0:a]aresample=48000[a0];[1:a]aresample=48000,volume=0.7,adelay={delay}|{delay}[a1];"
+        audio = (f"[0:a]aresample=48000[a0];[2:a]aresample=48000,volume=0.7,adelay={delay}|{delay}[a1];"
                  f"[a0][a1]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5[aout]")
     else:
         audio = "[0:a]aresample=48000,loudnorm=I=-14:TP=-1.5[aout]"
