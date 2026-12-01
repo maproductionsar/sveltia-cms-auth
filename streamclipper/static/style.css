@@ -80,6 +80,8 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button.active { background: var(--accent); color: #fff; }
 .status.queued { color: var(--muted); }
+.stamp { margin-top: 3px; }
+#clip-score, #clip-sort { padding: 7px 8px; }
 .spend { margin-left: auto; font-size: 13px; color: var(--muted); cursor: help; white-space: nowrap; }
 @media (max-width: 600px) { .pausebar { padding: 10px 12px; } .seg button { padding: 6px 8px; font-size: 13px; } }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; z-index: 20; }

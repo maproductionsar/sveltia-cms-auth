@@ -250,11 +250,22 @@ CLIP_COLS = "*, (SELECT SUM(cost) FROM ai_usage u WHERE u.clip_id = clips.id) AS
 
 
 @app.get("/api/clips")
-def list_clips(status: str | None = None, limit: int = 100):
+def list_clips(status: str | None = None, limit: int = 100, min_score: float | None = None,
+               sort: str = "newest"):
+    """sort: newest | oldest | score (highest critic score first; unscored clips last)."""
+    where, params = [], []
     if status:
-        rows = db.q(f"SELECT {CLIP_COLS} FROM clips WHERE status=? ORDER BY id DESC LIMIT ?", (status, limit))
-    else:
-        rows = db.q(f"SELECT {CLIP_COLS} FROM clips ORDER BY id DESC LIMIT ?", (limit,))
+        where.append("status=?")
+        params.append(status)
+    if min_score is not None:
+        where.append("CAST(json_extract(scores, '$.overall') AS REAL) >= ?")
+        params.append(min_score)
+    order = {
+        "score": "json_extract(scores, '$.overall') IS NULL, CAST(json_extract(scores, '$.overall') AS REAL) DESC, id DESC",
+        "oldest": "id ASC",
+    }.get(sort, "id DESC")
+    sql = f"SELECT {CLIP_COLS} FROM clips {('WHERE ' + ' AND '.join(where)) if where else ''} ORDER BY {order} LIMIT ?"
+    rows = db.q(sql, (*params, limit))
     out = []
     for r in rows:
         r = db.clip_row(r)

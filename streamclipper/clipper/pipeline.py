@@ -184,7 +184,7 @@ class Pipeline:
                     db.log(f"clip #{cid}: critic failed ({exc!r}); forced through without a score", "warn")
                 history.append({"attempt": attempt, "forced": True, "score": scores and scores["overall"],
                                 "quality_gate": issues})
-                db.update_clip(cid, status="ready", stage=None, output_path=str(out), scores=scores,
+                db.update_clip(cid, status="ready", stage=None, output_path=str(out), made_at=time.time(), scores=scores,
                                fixes=history, error=("forced through; quality gate: " + "; ".join(hard)) if hard else None)
                 db.log(f"clip #{cid} forced through to Ready", channel=clip["channel"])
                 return
@@ -199,7 +199,7 @@ class Pipeline:
                              streamer.get("display_name") or streamer["channel"], int(cfg["critic_frames"]))
             history.append({"attempt": attempt, "score": c.overall, "summary": c.summary, "fixes": c.fixes,
                             "quality_gate": issues})
-            db.update_clip(cid, output_path=str(out), scores=c.model_dump(), fixes=history)
+            db.update_clip(cid, output_path=str(out), made_at=time.time(), scores=c.model_dump(), fixes=history)
             if c.overall >= float(cfg["min_score"]):
                 db.update_clip(cid, status="ready", stage=None, title=c.better_title or title)
                 db.log(f"clip #{cid} passed ({c.overall}/10): {c.better_title or title}", channel=clip["channel"])

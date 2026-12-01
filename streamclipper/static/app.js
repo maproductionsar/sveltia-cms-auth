@@ -248,13 +248,34 @@ $("#upload-form").addEventListener("submit", async (e) => {
 });
 
 let clipSig = "";
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+$("#clip-score").value = store.get("clipScore") || "";
+$("#clip-sort").value = store.get("clipSort") || "newest";
+for (const id of ["clip-score", "clip-sort"]) {
+  $(`#${id}`).addEventListener("change", (e) => {
+    store.set(id === "clip-score" ? "clipScore" : "clipSort", e.target.value);
+    clipSig = ""; loadClips();
+  });
+}
+const stamp = (ts) => ts ? new Date(ts * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+
 async function loadClips() {
-  const clips = await api(`/api/clips${clipFilter ? `?status=${clipFilter}` : ""}`);
+  const qs = new URLSearchParams();
+  if (clipFilter) qs.set("status", clipFilter);
+  if ($("#clip-score").value) qs.set("min_score", $("#clip-score").value);
+  qs.set("sort", $("#clip-sort").value);
+  const clips = await api(`/api/clips?${qs}`);
   const sig = JSON.stringify(clips.map((c) => [c.id, c.status, c.stage, c.updated_at]));
   if (sig === clipSig) return;
   clipSig = sig;
   const grid = $("#clips");
-  if (!clips.length) { grid.innerHTML = `<p class="muted">No clips yet. They appear here when chat explodes, or use "Clip now" / "Process a video file".</p>`; return; }
+  if (!clips.length) {
+    grid.innerHTML = $("#clip-score").value || clipFilter
+      ? `<p class="muted">No clips match these filters.</p>`
+      : `<p class="muted">No clips yet. They appear here when chat explodes, or use "Clip now" / "Process a video file".</p>`;
+    return;
+  }
   grid.innerHTML = clips.map((c) => {
     const sc = c.scores || {};
     const hasVideo = c.output_path && !["recording"].includes(c.status);
@@ -264,6 +285,7 @@ async function loadClips() {
                  : `<div class="novideo">${esc(c.stage || c.status)}…</div>`}
       <h3>${esc(c.title || `Clip #${c.id}`)}</h3>
       <div class="small muted">#${c.id} · ${esc(c.channel)}${c.category ? " · " + esc(c.category) : ""} · ${when}${c.ai_cost ? ` · AI ${money(c.ai_cost)}` : ""}</div>
+      <div class="small stamp">${c.made_at ? `🎬 Made ${stamp(c.made_at)}` : "🎬 Not made yet"} <span class="muted">· moment ${stamp(c.detected_at)}</span></div>
       <div style="margin:6px 0"><span class="status ${c.status}">${esc(c.status)}</span>
         ${c.stage ? `<span class="small muted"> ${esc(c.stage)}</span>` : ""}</div>
       ${sc.overall != null ? `<div class="scores"><span><b>${sc.overall}</b>/10</span><span>hook ${sc.hook}</span><span>retention ${sc.retention}</span><span>share ${sc.shareability}</span><span>cut ${sc.cut_quality}</span></div>

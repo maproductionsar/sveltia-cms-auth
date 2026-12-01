@@ -50,7 +50,17 @@
     <!-- CLIPS -->
     <section id="tab-clips" class="tab">
       <div class="toolbar">
-        <div id="clip-filters" class="chips"></div>
+        <div class="row">
+          <div id="clip-filters" class="chips"></div>
+          <select id="clip-score" title="Only show clips the critic scored at least this">
+            <option value="">Any score</option><option value="5">5+ / 10</option><option value="6">6+ / 10</option>
+            <option value="7">7+ / 10</option><option value="8">8+ / 10</option><option value="9">9+ / 10</option>
+          </select>
+          <select id="clip-sort">
+            <option value="newest">Newest first</option><option value="score">Highest score first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
+        </div>
         <form id="upload-form" class="upload">
           <select name="streamer_id" id="upload-streamer"></select>
           <input type="file" name="file" accept="video/*" required />

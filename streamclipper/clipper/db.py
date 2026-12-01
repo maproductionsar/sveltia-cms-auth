@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS clips (
   youtube_id TEXT, publish_at REAL, published_at REAL,
   views INTEGER, retention REAL, likes INTEGER,
   error TEXT,
+  made_at REAL,                    -- when the reel (video) was rendered
   updated_at REAL
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -69,6 +70,11 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 
 with _lock:
     _conn.executescript(SCHEMA)
+    # migrations for databases created by older versions
+    _cols = {r[1] for r in _conn.execute("PRAGMA table_info(clips)").fetchall()}
+    if "made_at" not in _cols:
+        _conn.execute("ALTER TABLE clips ADD COLUMN made_at REAL")
+        _conn.execute("UPDATE clips SET made_at = updated_at WHERE output_path IS NOT NULL")
     _conn.commit()
 
 
