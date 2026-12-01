@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800">
+  <rect width="800" height="800" fill="#121318"/>
+  <!-- 9:16 crop corners around a REC dot -->
+  <g fill="none" stroke="#a3ff3f" stroke-width="54" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M262 250 V170 H338"/><path d="M462 170 H538 V250"/>
+    <path d="M538 550 V630 H462"/><path d="M338 630 H262 V550"/>
+  </g>
+  <circle cx="400" cy="400" r="88" fill="#ff3b3b"/>
+</svg>
