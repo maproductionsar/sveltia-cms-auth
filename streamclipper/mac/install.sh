@@ -43,8 +43,9 @@ PY="$(brew --prefix python@3.12)/bin/python3.12"
 echo "==> Creating virtualenv and installing Python packages"
 cd "$APP_DIR"
 [[ -d .venv ]] || "$PY" -m venv .venv
-.venv/bin/pip install --upgrade pip >/dev/null
-.venv/bin/pip install -r requirements.txt
+# "python -m pip" (not .venv/bin/pip): pip's launcher breaks when the path contains spaces
+.venv/bin/python -m pip install --upgrade pip >/dev/null
+.venv/bin/python -m pip install -r requirements.txt
 
 # 3. Config + data folder
 [[ -f .env ]] || cp .env.example .env
