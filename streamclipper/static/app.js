@@ -117,7 +117,7 @@ function updateCard(el, s) {
   dot.title = s.live === true ? "live" : s.live === null ? "live status unknown (no Twitch API keys)" : "offline";
   $(".meta", el).textContent = s.live
     ? `${s.category || "?"} · ${s.viewers?.toLocaleString() ?? "?"} viewers · ${s.stream_title || ""}`
-    : s.live === false ? "Offline" : "Watching chat";
+    : s.live === false || (s.live === null && !s.recording) ? "Offline — paused, no credits used" : "Watching chat";
   $(".rec", el).textContent = s.recording ? "● REC" : "";
   $(".mpm", el).textContent = s.msgs_per_min;
   $(".ratio", el).textContent = s.spike_ratio ? `${s.spike_ratio}x` : "-";

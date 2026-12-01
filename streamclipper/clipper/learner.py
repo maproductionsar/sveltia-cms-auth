@@ -29,7 +29,7 @@ def source_scores() -> list[dict]:
         GROUP BY s.id ORDER BY avg_views DESC NULLS LAST, passed DESC""")
 
 
-async def tick() -> None:
+async def tick(force: bool = False) -> None:
     now = time.time()
     # 1) scheduled -> published, then post the comment
     for c in db.q("SELECT * FROM clips WHERE status='scheduled' AND publish_at <= ?", (now,)):
@@ -53,10 +53,14 @@ async def tick() -> None:
             db.log(f"stats refresh failed: {exc!r}", "warn")
 
     # 3) learn new rules from what performed
-    rows = db.q("""SELECT channel, category, title, hook, start, "end", views, retention, likes
+    rows = db.q("""SELECT channel, category, title, hook, start, "end", views, retention, likes, published_at
                    FROM clips WHERE views IS NOT NULL AND published_at < ? ORDER BY published_at DESC LIMIT 60""",
                 (now - 6 * 3600,))
-    if ai.available() and len(rows) >= 6:
+    # Only spend credits when there's new data: a clip passed the 6-hour mark since the last run.
+    newest = max((r["published_at"] for r in rows), default=None)
+    last = db.one("SELECT value FROM settings WHERE key='_learner_newest'")
+    has_new = newest is not None and (force or not last or float(last["value"]) < newest)
+    if ai.available() and len(rows) >= 6 and has_new:
         table = "\n".join(
             f"{r['channel']} | {r['category'] or '-'} | {r['end'] - r['start']:.0f}s | views {r['views']} | "
             f"retention {r['retention'] or '?'}% | likes {r['likes']} | hook {r['hook']!r} | {r['title']!r}"
@@ -76,6 +80,8 @@ async def tick() -> None:
                     db.log(f"learned rule: {r}")
             for r in lessons.retire:
                 db.ex("UPDATE rules SET active=0 WHERE text=? AND source='learned'", (r,))
+            db.ex("INSERT INTO settings(key, value) VALUES('_learner_newest', ?) "
+                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(newest),))
         except Exception as exc:  # noqa: BLE001
             db.log(f"learning step failed: {exc!r}", "warn")
 

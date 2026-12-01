@@ -180,7 +180,10 @@ class Monitor:
                 is_spike = (n >= min_msgs and current > max(st.baseline, 0.2) * mult) or kw >= cfg["keyword_burst"] / sens
                 if not is_spike or now - st.last_spike < cfg["cooldown_sec"]:
                     continue
-                if st.live is False:
+                rec = self.recorders.get(s["channel"])
+                if st.live is False or not (rec and rec.running):
+                    # offline (or not recording yet): nothing to clip, so don't create a clip or spend AI credits
+                    st.last_spike = now  # also stops a burst of offline chat from re-triggering every second
                     continue
                 if not category_allowed(s, st.category):
                     continue

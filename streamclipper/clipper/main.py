@@ -428,7 +428,7 @@ def events(limit: int = 200):
 
 @app.post("/api/learn-now")
 async def learn_now():
-    await learner.tick()
+    await learner.tick(force=True)
     return {"ok": True}
 
 
