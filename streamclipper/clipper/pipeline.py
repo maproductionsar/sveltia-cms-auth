@@ -6,7 +6,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import critic, db, editor, moments, publisher
+from . import critic, db, editor, moments, publisher, schedule
 from .config import CLIPS_DIR, has_youtube
 from .notify import slack
 
@@ -14,13 +14,7 @@ from .notify import slack
 class Pipeline:
     def __init__(self) -> None:
         self.monitor = None  # set by main
-        self._sem: asyncio.Semaphore | None = None
-
-    @property
-    def sem(self) -> asyncio.Semaphore:
-        if self._sem is None:
-            self._sem = asyncio.Semaphore(max(1, int(db.setting("max_parallel_jobs"))))
-        return self._sem
+        self.active: set[int] = set()  # clip ids being edited right now
 
     def _new_clip(self, streamer: dict, info: dict) -> int:
         return db.ex(
@@ -57,7 +51,8 @@ class Pipeline:
         cid = self._new_clip(streamer, info)
         rec = self.monitor.recorders.get(streamer["channel"])
         if not rec or not rec.running:
-            db.update_clip(cid, status="failed", error="recorder is not running (is the streamer live?)")
+            why = "everything is paused" if not schedule.watching_allowed() else "is the streamer live?"
+            db.update_clip(cid, status="failed", error=f"recorder is not running ({why})")
             return cid
 
         async def run() -> None:
@@ -80,26 +75,59 @@ class Pipeline:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(path), dest)
         db.update_clip(cid, source_path=str(dest))
-        asyncio.create_task(self.process(cid, dur * 0.6))
+        await self.process(cid, dur * 0.6)
         return cid
 
     async def process(self, cid: int, spike_offset: float) -> None:
+        """Queue a captured clip for editing. The worker picks it up when editing is allowed."""
         clip = db.get_clip(cid)
-        db.update_clip(cid, status="processing", stage="queued",
+        allowed, reason = schedule.editing_state()
+        db.update_clip(cid, status="queued", stage="waiting for a free slot" if allowed else reason,
                        trigger={**(clip.get("trigger") or {}), "offset": spike_offset})
-        async with self.sem:
+
+    async def worker(self) -> None:
+        """Starts queued edits whenever pause mode + editing hours allow, oldest first."""
+        while True:
             try:
-                await asyncio.to_thread(self._process_sync, cid, spike_offset)
+                cfg = db.get_settings()
+                allowed, reason = schedule.editing_state(cfg)
+                waiting = db.q("SELECT id, stage FROM clips WHERE status='queued' ORDER BY detected_at")
+                waiting = [c for c in waiting if c["id"] not in self.active]
+                if not allowed:
+                    for c in waiting:
+                        if c["stage"] != reason:
+                            db.update_clip(c["id"], stage=reason)
+                else:
+                    free = max(1, int(cfg["max_parallel_jobs"])) - len(self.active)
+                    for c in waiting[:max(0, free)]:
+                        self.active.add(c["id"])
+                        asyncio.create_task(self._run(c["id"]))
+            except Exception as exc:  # noqa: BLE001
+                db.log(f"queue worker error: {exc!r}", "error")
+            await asyncio.sleep(5)
+
+    async def _run(self, cid: int) -> None:
+        try:
+            clip = db.get_clip(cid)
+            offset = float((clip.get("trigger") or {}).get("offset") or 0)
+            db.update_clip(cid, status="processing", stage="starting")
+            try:
+                await asyncio.to_thread(self._process_sync, cid, offset)
             except Exception as exc:  # noqa: BLE001
                 db.update_clip(cid, status="failed", stage=None, error=str(exc)[:2000])
                 db.log(f"clip #{cid} failed: {exc}", "error")
                 return
-        clip = db.get_clip(cid)
-        if clip["status"] == "ready":
-            await slack(f":clapper: Clip #{cid} ready from *{clip['channel']}*: {clip['title']} "
-                        f"(score {clip['scores'].get('overall') if clip['scores'] else '?'}/10)")
-            if db.setting("auto_publish") and has_youtube():
-                await self.publish(cid)
+            clip = db.get_clip(cid)
+            if clip["status"] == "ready":
+                await slack(f":clapper: Clip #{cid} ready from *{clip['channel']}*: {clip['title']} "
+                            f"(score {clip['scores'].get('overall') if clip['scores'] else '?'}/10)")
+                if db.setting("auto_publish") and has_youtube():
+                    try:
+                        await self.publish(cid)
+                    except Exception:  # noqa: BLE001 - already logged; clip stays in Ready
+                        pass
+        finally:
+            self.active.discard(cid)
 
     # ---------- the actual work (runs in a thread) ----------
 

@@ -8,9 +8,9 @@
 """
 
 import random
-import subprocess
 from pathlib import Path
 
+from . import schedule
 from .config import SFX_DIR
 
 W, H = 1080, 1920
@@ -109,7 +109,7 @@ def render(source: Path, out: Path, start: float, end: float, cam: dict | None, 
            "-filter_complex", f"{video};{audio}", "-map", "[v]", "-map", "[aout]",
            "-t", f"{dur:.2f}", "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-g", "60",
            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", str(out)]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = schedule.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(f"ffmpeg failed: {r.stderr[-800:]}")
     return out

@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import db, learner
+from . import db, learner, schedule
 from .config import ROOT, env, has_anthropic, has_twitch_api, has_youtube
 from .monitor import Monitor
 from .pipeline import Pipeline
@@ -27,14 +27,18 @@ pipeline.monitor = monitor
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.seed_rules()
-    # anything mid-flight when we last stopped can't resume
+    # edits cut off by a restart go back in the queue (their recording is on disk); captures can't resume
+    db.ex("UPDATE clips SET status='queued', stage='re-queued after restart' "
+          "WHERE status='processing' AND source_path IS NOT NULL")
     db.ex("UPDATE clips SET status='failed', stage=NULL, error='interrupted by restart' "
           "WHERE status IN ('recording','processing')")
     monitor.start()
     learn_task = asyncio.create_task(learner.loop())
+    queue_task = asyncio.create_task(pipeline.worker())
     db.log("streamclipper started")
     yield
     learn_task.cancel()
+    queue_task.cancel()
     await monitor.stop()
 
 
@@ -79,7 +83,12 @@ def status():
                           "recording": bool(rec and rec.running), "last_spike": st.last_spike or None,
                           "stats": scores.get(s["id"])})
     counts = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) AS n FROM clips GROUP BY status")}
-    return {"integrations": cfg_flags, "streamers": streamers, "counts": counts}
+    cfg = db.get_settings()
+    allowed, reason = schedule.editing_state(cfg)
+    return {"integrations": cfg_flags, "streamers": streamers, "counts": counts,
+            "pause": {"mode": cfg["pause_mode"], "editing_allowed": allowed, "reason": reason,
+                      "work_hours": cfg["work_hours"], "queued": counts.get("queued", 0),
+                      "editing_now": len(pipeline.active)}}
 
 
 # ---------------- streamers ----------------
@@ -279,7 +288,7 @@ async def retry(cid: int):
     if offset is None:
         offset = max(0.0, probe_duration(Path(c["source_path"])) - float(db.setting("post_spike_sec")))
     db.update_clip(cid, error=None, attempts=0)
-    asyncio.create_task(pipeline.process(cid, float(offset)))
+    await pipeline.process(cid, float(offset))
     return {"ok": True}
 
 
@@ -306,8 +315,15 @@ def get_settings():
 
 @app.put("/api/settings")
 def put_settings(body: dict):
+    if "pause_mode" in body and body["pause_mode"] not in schedule.PAUSE_MODES:
+        raise HTTPException(400, f"pause_mode must be one of {', '.join(schedule.PAUSE_MODES)}")
+    if "work_hours" in body:
+        schedule.parse_hours(body["work_hours"])  # raises ValueError -> 400 with a readable message
+    old = db.setting("pause_mode")
     out = db.update_settings(body)
-    pipeline._sem = None  # pick up a new max_parallel_jobs
+    if out["pause_mode"] != old:
+        db.log({"running": "resumed", "editing": "editing paused (still recording)",
+                "all": "paused everything"}[out["pause_mode"]])
     return out
 
 

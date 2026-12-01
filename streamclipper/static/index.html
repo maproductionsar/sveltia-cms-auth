@@ -18,6 +18,14 @@
     </nav>
     <div id="integrations" class="integrations"></div>
   </header>
+  <div id="pausebar" class="pausebar">
+    <div class="seg" role="group" aria-label="Run mode">
+      <button data-mode="running">▶ Running</button>
+      <button data-mode="editing" title="Keep recording moments, edit them later">⏸ Pause editing</button>
+      <button data-mode="all" title="Stop watching, recording and editing">⏹ Pause everything</button>
+    </div>
+    <span id="pause-reason" class="muted"></span>
+  </div>
 
   <main>
     <!-- STREAMERS -->

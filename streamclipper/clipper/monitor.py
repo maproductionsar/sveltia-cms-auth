@@ -11,7 +11,7 @@ from typing import Awaitable, Callable
 
 import httpx
 
-from . import db
+from . import db, schedule
 from .config import env, has_twitch_api
 from .recorder import Recorder
 
@@ -161,6 +161,8 @@ class Monitor:
         while True:
             await asyncio.sleep(1)
             cfg = db.get_settings()
+            if cfg["pause_mode"] == "all":
+                continue
             now = time.time()
             window = float(cfg["spike_window_sec"])
             for s in self.streamers():
@@ -248,7 +250,8 @@ class Monitor:
                 ch = s["channel"]
                 st = self.state(ch)
                 rec = self.recorders.get(ch)
-                should = st.live is not False and category_allowed(s, st.category)
+                should = (schedule.watching_allowed() and st.live is not False
+                          and category_allowed(s, st.category))
                 if should:
                     if rec is None:
                         rec = self.recorders[ch] = Recorder(ch, s["platform"])
@@ -256,7 +259,7 @@ class Monitor:
                     rec.start()
                 elif rec is not None and rec.running:
                     rec.stop()
-                    db.log("recorder stopped (offline or category not tracked)", channel=ch)
+                    db.log("recorder stopped (paused, offline or category not tracked)", channel=ch)
                 if rec:
                     rec.prune(keep)
             await asyncio.sleep(5)

@@ -154,7 +154,26 @@ async function loadStatus() {
   $("#ready-badge").textContent = ready;
   $("#ready-badge").classList.toggle("hidden", !ready);
   renderStreamers();
+  renderPause(st.pause);
 }
+
+function renderPause(p) {
+  document.querySelectorAll("#pausebar [data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === p.mode));
+  const bar = $("#pausebar");
+  bar.classList.toggle("paused", !p.editing_allowed && p.mode !== "all");
+  bar.classList.toggle("stopped", p.mode === "all");
+  const parts = [p.reason];
+  if (p.editing_now) parts.push(`editing ${p.editing_now} now`);
+  if (p.queued) parts.push(`${p.queued} moment${p.queued === 1 ? "" : "s"} queued`);
+  if (p.work_hours && p.mode === "running") parts.push(`editing hours ${p.work_hours}`);
+  $("#pause-reason").textContent = parts.join(" · ");
+}
+$("#pausebar").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-mode]"); if (!b) return;
+  await api("/api/settings", { method: "PUT", body: { pause_mode: b.dataset.mode } });
+  toast({ running: "Resumed", editing: "Editing paused - still recording moments", all: "Paused everything" }[b.dataset.mode]);
+  loadStatus();
+});
 
 // ---------------- cam picker ----------------
 let camFor = null, camRect = null;
@@ -200,7 +219,7 @@ $("#cam-save").addEventListener("click", async () => {
 });
 
 // ---------------- clips ----------------
-const FILTERS = ["", "ready", "processing", "scheduled", "published", "rejected", "failed"];
+const FILTERS = ["", "ready", "queued", "processing", "scheduled", "published", "rejected", "failed"];
 let clipFilter = "";
 $("#clip-filters").innerHTML = FILTERS.map((f) => `<button data-f="${f}" class="${f === clipFilter ? "active" : ""}">${f || "all"}</button>`).join("");
 $("#clip-filters").addEventListener("click", (e) => {
@@ -327,16 +346,18 @@ const SETTINGS_HELP = {
   global_categories: ["Default categories", "Used for streamers with no categories set; blank = anything"],
   pinned_comment: ["Comment to post", "Posted once the video is live (pin it in YouTube Studio)"],
   max_parallel_jobs: ["Parallel edit jobs", "Raise if you have a strong CPU/GPU"],
+  work_hours: ["Editing hours", "When heavy editing may run, e.g. 23:00-09:00, 12:00-13:00. Blank = any time. Recording continues outside these hours."],
+  low_priority: ["Low CPU priority", "Edit at idle priority and leave half the cores free, so your games and apps come first"],
 };
 async function loadSettings() {
   const s = await api("/api/settings");
   const form = $("#settings-form");
-  form.innerHTML = Object.entries(s).map(([k, v]) => {
+  form.innerHTML = Object.entries(s).filter(([k]) => k !== "pause_mode").map(([k, v]) => {
     const [label, help] = SETTINGS_HELP[k] || [k, ""];
     const input = typeof v === "boolean"
       ? `<select name="${k}"><option value="true" ${v ? "selected" : ""}>On</option><option value="false" ${!v ? "selected" : ""}>Off</option></select>`
       : `<input name="${k}" value="${esc(v)}" ${typeof v === "number" ? 'type="number" step="any"' : ""}/>`;
-    return `<label class="${k === "spike_keywords" ? "full" : ""}">${label}${input}<small>${help}</small></label>`;
+    return `<label class="${["spike_keywords", "work_hours"].includes(k) ? "full" : ""}">${label}${input}<small>${help}</small></label>`;
   }).join("") + `<div class="full row end"><button class="primary">Save settings</button></div>`;
 }
 $("#settings-form").addEventListener("submit", async (e) => {

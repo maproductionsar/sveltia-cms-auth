@@ -73,5 +73,13 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
 dialog::backdrop { background: rgba(0,0,0,.6); }
 .cam-wrap { position: relative; user-select: none; cursor: crosshair; } .cam-wrap img { width: 100%; display: block; border-radius: 8px; }
 #cam-box { position: absolute; border: 2px solid var(--accent); background: rgba(139,92,246,.2); pointer-events: none; }
+.pausebar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.pausebar.paused { background: #2a2110; } .pausebar.stopped { background: #2a1414; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 6px 12px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.active { background: var(--accent); color: #fff; }
+.status.queued { color: var(--muted); }
+@media (max-width: 600px) { .pausebar { padding: 10px 12px; } .seg button { padding: 6px 8px; font-size: 13px; } }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; z-index: 20; }
 @media (max-width: 600px) { main { padding: 12px; } header { padding: 10px 12px; } .integrations { margin-left: 0; } }

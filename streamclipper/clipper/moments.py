@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from . import ai, db
+from . import ai, db, schedule
 from .config import WHISPER_MODEL
 
 _whisper = None
@@ -30,7 +30,8 @@ def transcribe(path: Path) -> dict:
         db.log("faster-whisper not installed: skipping transcription (captions disabled)", "warn")
         return {"segments": [], "words": []}
     if _whisper is None:
-        _whisper = WhisperModel(WHISPER_MODEL, device="auto", compute_type="auto")
+        _whisper = WhisperModel(WHISPER_MODEL, device="auto", compute_type="auto",
+                                cpu_threads=schedule.whisper_threads())
     segs, _info = _whisper.transcribe(str(path), word_timestamps=True, vad_filter=True)
     segments, words = [], []
     for seg in segs:

@@ -63,6 +63,20 @@ YouTube Analytics API, then authorise once (for example with the OAuth Playgroun
 - **Settings**: spike thresholds, keywords, clip length, minimum score, auto-publish (off by default, so you sign off on every clip), and upload spacing.
 - Drop `.mp3`/`.wav` sound effects into `assets/sfx/` and one gets mixed in at the punchline.
 
+## Running it on the computer you also use
+
+Watching chat and recording are light, because the stream is copied to disk without re-encoding. Editing (Whisper + ffmpeg) is the heavy part. The bar under the header has three modes:
+
+- **Running**: everything on, subject to the editing hours below.
+- **Pause editing**: keeps watching and recording, so moments still get caught. They wait in the **queued** list and are edited when you resume. This is the mode to use while you game or work.
+- **Pause everything**: stops watching and recording as well. Moments that happen during this time are missed.
+
+Under **Settings**:
+- **Editing hours** (e.g. `23:00-09:00, 12:00-13:00`) limits heavy work to your off-times automatically.
+- **Low CPU priority** (on by default) runs ffmpeg at idle priority and leaves half the cores free for Whisper, so your own apps win if you sit down mid-edit.
+
+Queued moments survive restarts, and edits cut off by a reboot are queued again. Each queued moment is a raw recording of about 50–150 MB until it's edited.
+
 ## Limits to know about
 
 - Spike detection from chat is Twitch-only. Kick and YouTube channels can be recorded and clipped with **Clip now**.

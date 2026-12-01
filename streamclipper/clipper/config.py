@@ -69,4 +69,7 @@ DEFAULT_SETTINGS = {
     "global_categories": "",  # comma list; empty = any game/category
     "pinned_comment": "Who did it best? 👇",
     "max_parallel_jobs": 1,
+    "pause_mode": "running",  # running | editing (queue edits, keep recording) | all (stop everything)
+    "work_hours": "",  # when editing may run, e.g. "23:00-09:00, 12:00-13:00"; blank = any time
+    "low_priority": True,  # edit at idle CPU priority so your own apps come first
 }

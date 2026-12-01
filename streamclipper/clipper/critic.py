@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from . import ai, db
+from . import ai, db, schedule
 
 
 def quality_gate(path: Path, expected: float) -> list[str]:
@@ -31,7 +31,7 @@ def quality_gate(path: Path, expected: float) -> list[str]:
     if abs(dur - expected) > 0.6:
         issues.append(f"duration {dur:.1f}s, expected {expected:.1f}s")
 
-    log = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(path), "-vf", "freezedetect=n=0.002:d=1.2,blackdetect=d=0.6",
+    log = schedule.run(["ffmpeg", "-hide_banner", "-i", str(path), "-vf", "freezedetect=n=0.002:d=1.2,blackdetect=d=0.6",
                           "-af", "silencedetect=noise=-45dB:d=3", "-f", "null", "-"],
                          capture_output=True, text=True).stderr
     if "freeze_start" in log:
