@@ -6,7 +6,7 @@ import time
 
 from pydantic import BaseModel, Field
 
-from . import ai, compilation, db, decisions, publisher
+from . import ai, compilation, db, decisions, publisher, title_tests
 from .config import has_youtube
 from .notify import slack
 
@@ -51,6 +51,13 @@ async def tick(force: bool = False) -> None:
                     db.update_clip(c["id"], views=s.get("views"), likes=s.get("likes"), retention=s.get("retention"))
         except Exception as exc:  # noqa: BLE001
             db.log(f"stats refresh failed: {exc!r}", "warn")
+
+    # 2b) title tests (swap underperformers, judge earlier swaps)
+    try:
+        for note in await asyncio.to_thread(title_tests.tick):
+            db.log(note)
+    except Exception as exc:  # noqa: BLE001
+        db.log(f"title testing failed: {exc!r:.200}", "warn")
 
     # 3) learn new rules from what performed
     rows = db.q("""SELECT channel, category, title, hook, start, "end", views, retention, likes, published_at

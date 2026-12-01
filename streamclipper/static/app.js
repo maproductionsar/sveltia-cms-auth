@@ -337,6 +337,7 @@ async function loadClips() {
       <h3>${esc(c.title || `Clip #${c.id}`)}</h3>
       <div class="small muted">#${c.id} · ${esc(c.channel)}${c.category ? " · " + esc(c.category) : ""} · ${when}${c.ai_cost ? ` · AI ${money(c.ai_cost)}` : ""}</div>
       ${c.trigger?.source === "twitch_clip" ? `<div class="small"><span class="tag">🎬 Twitch clip · ${c.trigger.views ?? "?"} views</span> ${c.trigger.clip_url ? `<a href="${esc(c.trigger.clip_url)}" target="_blank" rel="noopener">original ↗</a>` : ""}</div>` : ""}
+      ${c.title_test ? (([st, nt, ot]) => `<div class="small"><span class="tag">🔁 Title test: ${st === "swapped" ? `trying "${esc(nt)}"` : st === "kept" ? `new title won` : `original title won ("${esc(ot)}")`}</span></div>`)(c.title_test.split("|")) : ""}
       <div class="small stamp">${c.made_at ? `🎬 Made ${stamp(c.made_at)}` : "🎬 Not made yet"} <span class="muted">· moment ${stamp(c.detected_at)}</span></div>
       <div style="margin:6px 0"><span class="status ${c.status}">${esc(c.status)}</span>
         ${c.stage ? `<span class="small muted"> ${esc(c.stage)}</span>` : ""}</div>
@@ -644,6 +645,7 @@ const SETTINGS_HELP = {
   compilation_day: ["Compilation day", "e.g. Sunday"],
   compilation_time: ["Compilation time", "e.g. 6 PM (in your Schedule time zone)"],
   compilation_size: ["Clips in the compilation", "Top N clips of the week, counted down"],
+  title_testing: ["Title testing", "If a Short is underperforming after a day, try its alternative title and keep whichever does better"],
   smart_posting: ["Smart posting times", "Schedule uploads into your best-performing hours (see the Schedule tab)"],
   twitch_clips_enabled: ["Use popular Twitch clips", "Also clip moments viewers clipped on Twitch (needs Twitch API keys). Only while the streamer is live."],
   twitch_clip_min_views: ["Twitch clip minimum views", "Only clips with at least this many views count"],

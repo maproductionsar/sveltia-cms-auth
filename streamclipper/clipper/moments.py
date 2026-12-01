@@ -71,6 +71,7 @@ class Moment(BaseModel):
     end: float = Field(description="Clip end in seconds from the start of the recording")
     punchline_at: float = Field(description="Time of the punchline/peak reaction, for the zoom + sound effect")
     title: str = Field(description="Short, curiosity-driven YouTube Shorts title, max 70 chars, no clickbait lies")
+    alt_title: str = Field(description="A second title from a clearly different angle (for A/B testing), max 70 chars")
     hook_text: str = Field(description="2-6 word on-screen hook shown in the first 2 seconds")
     description: str = Field(description="1-2 sentence description, credit the streamer, add 3-5 relevant hashtags")
 
@@ -145,7 +146,8 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
         s, e = pad(s, e, cfg, duration)
         name = streamer.get("display_name") or streamer["channel"]
         return Moment(worth_clipping=True, reason=reason, start=s, end=e, punchline_at=max(s, spike_offset - 3),
-                      title=f"{name} can't believe this 💀", hook_text="Wait for it...",
+                      title=f"{name} can't believe this 💀", alt_title=f"Nobody expected this from {name}",
+                      hook_text="Wait for it...",
                       description=f"{name} live{(' playing ' + trigger['category']) if trigger.get('category') else ''}. "
                                   "#shorts #stream #clips")
 

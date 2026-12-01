@@ -199,7 +199,8 @@ class Pipeline:
         history = []
         for attempt in range(1, int(cfg["max_attempts"]) + 1):
             db.update_clip(cid, stage=f"editing (attempt {attempt})", start=start, end=end, title=title,
-                           hook=m.hook_text, description=m.description, attempts=attempt)
+                           hook=m.hook_text, description=m.description, attempts=attempt,
+                           alt_title=m.alt_title)
             out = CLIPS_DIR / str(cid) / f"short_v{attempt}.mp4"
             editor.render(src, out, start, end, streamer.get("cam"), tr["words"], m.punchline_at, m.hook_text)
             timing.remember_cut(cid, start, end, offsets)

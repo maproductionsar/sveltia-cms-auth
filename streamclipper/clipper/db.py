@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS clips (
   views INTEGER, retention REAL, likes INTEGER,
   error TEXT,
   made_at REAL,                    -- when the reel (video) was rendered
+  alt_title TEXT,                  -- alternative title for title testing
   updated_at REAL
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -59,6 +60,12 @@ CREATE TABLE IF NOT EXISTS rules (
   active INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS title_tests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clip_id INTEGER UNIQUE, youtube_id TEXT, old_title TEXT, new_title TEXT,
+  swapped_at REAL, views_at_swap INTEGER, views_after INTEGER, judged_at REAL,
+  status TEXT NOT NULL                -- swapped | kept | reverted
+);
 CREATE TABLE IF NOT EXISTS compilations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created REAL NOT NULL, week TEXT, status TEXT NOT NULL,   -- building | ready | scheduled | published | failed
@@ -97,6 +104,8 @@ with _lock:
     if "made_at" not in _cols:
         _conn.execute("ALTER TABLE clips ADD COLUMN made_at REAL")
         _conn.execute("UPDATE clips SET made_at = updated_at WHERE output_path IS NOT NULL")
+    if "alt_title" not in _cols:
+        _conn.execute("ALTER TABLE clips ADD COLUMN alt_title TEXT")
     _conn.commit()
 
 

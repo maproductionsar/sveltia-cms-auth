@@ -78,6 +78,24 @@ def upload_youtube(clip: dict, publish_at: float | None) -> str:
                         ["shorts", "stream", "clips", clip.get("channel") or ""], publish_at)
 
 
+def update_title(video_id: str, title: str) -> None:
+    """Change a video's title, keeping the rest of its snippet (YouTube requires the whole snippet)."""
+    r = httpx.get("https://www.googleapis.com/youtube/v3/videos", headers=_auth(), timeout=30,
+                  params={"part": "snippet", "id": video_id})
+    r.raise_for_status()
+    items = r.json().get("items", [])
+    if not items:
+        raise RuntimeError(f"video {video_id} not found")
+    snip = items[0]["snippet"]
+    if "#shorts" not in title.lower() and len(title) < 88:
+        title += " #shorts"
+    body = {"id": video_id, "snippet": {"title": title[:100], "description": snip.get("description", ""),
+                                        "categoryId": snip.get("categoryId", "20"), "tags": snip.get("tags", [])}}
+    r = httpx.put("https://www.googleapis.com/youtube/v3/videos", headers=_auth(), timeout=30,
+                  params={"part": "snippet"}, json=body)
+    r.raise_for_status()
+
+
 def post_comment(video_id: str, text: str) -> None:
     """Note: the YouTube API cannot pin comments - pin it from YouTube Studio if you want it on top."""
     r = httpx.post("https://www.googleapis.com/youtube/v3/commentThreads", params={"part": "snippet"},

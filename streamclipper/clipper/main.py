@@ -310,7 +310,9 @@ async def upload(file: UploadFile, streamer_id: int = Form(...)):
 
 # ---------------- clips ----------------
 
-CLIP_COLS = "*, (SELECT SUM(cost) FROM ai_usage u WHERE u.clip_id = clips.id) AS ai_cost"
+CLIP_COLS = ("*, (SELECT SUM(cost) FROM ai_usage u WHERE u.clip_id = clips.id) AS ai_cost, "
+             "(SELECT status || '|' || new_title || '|' || old_title FROM title_tests t WHERE t.clip_id = clips.id) "
+             "AS title_test")
 
 
 @app.get("/api/clips")
