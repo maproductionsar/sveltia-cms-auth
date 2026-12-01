@@ -6,7 +6,7 @@ import time
 
 from pydantic import BaseModel, Field
 
-from . import ai, db, decisions, publisher
+from . import ai, compilation, db, decisions, publisher
 from .config import has_youtube
 from .notify import slack
 
@@ -91,6 +91,16 @@ async def tick(force: bool = False) -> None:
             await asyncio.to_thread(decisions.learn, force)
         except Exception as exc:  # noqa: BLE001
             db.log(f"learning from your decisions failed: {exc!r:.200}", "warn")
+
+    # 3c) weekly Best-of compilation
+    if compilation.due():
+        try:
+            cid = await asyncio.to_thread(compilation.build)
+            from .notify import slack
+
+            await slack(f":tv: Weekly Best-of compilation #{cid} is ready for review in StreamClipper.")
+        except Exception as exc:  # noqa: BLE001
+            db.log(f"weekly compilation not built: {exc}", "warn")
 
     # 4) hourly report
     last_hour = db.one("""SELECT COUNT(*) AS spikes,

@@ -117,6 +117,9 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .adj-foot .muted { margin-right: auto; }
 .suggest { background: rgba(139,92,246,.12); border: 1px solid rgba(139,92,246,.35); padding: 8px 10px; border-radius: 10px; }
 .brand-preview { width: 100%; max-width: 760px; border-radius: 10px; display: block; margin: 8px 0 12px; }
+.comp { display: grid; grid-template-columns: minmax(0, 420px) 1fr; gap: 14px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.comp video { width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 10px; }
+@media (max-width: 700px) { .comp { grid-template-columns: 1fr; } }
 .spend { margin-left: auto; font-size: 13px; color: var(--muted); cursor: help; white-space: nowrap; }
 @media (max-width: 600px) { .pausebar { padding: 10px 12px; } .seg button { padding: 6px 8px; font-size: 13px; } }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; z-index: 20; }

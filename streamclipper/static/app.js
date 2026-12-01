@@ -273,7 +273,45 @@ for (const id of ["clip-score", "clip-sort"]) {
 }
 const stamp = (ts) => ts ? `${fmtTime(ts, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ${TZL}` : null;
 
+let compSig = "";
+async function loadComps() {
+  const comps = await api("/api/compilations");
+  const sig = JSON.stringify(comps.map((c) => [c.id, c.status]));
+  if (sig === compSig) return;
+  compSig = sig;
+  $("#comps").innerHTML = comps.length ? comps.map((c) => `<div class="comp" data-id="${c.id}">
+      ${c.status === "ready" || c.status === "scheduled" || c.status === "published"
+        ? `<video src="/api/compilations/${c.id}/video" controls preload="metadata" playsinline></video>` : ""}
+      <div><b>${esc(c.title || `Compilation #${c.id}`)}</b>
+        <div class="small muted">${c.clip_ids.length} clips · built ${stamp(c.created)}${c.duration ? ` · ${Math.round(c.duration)}s` : ""}</div>
+        <div style="margin:6px 0"><span class="status ${c.status === "building" ? "processing" : c.status}">${esc(c.status)}</span></div>
+        ${c.error ? `<div class="err">${esc(c.error)}</div>` : ""}
+        ${c.youtube_id ? `<a class="small" href="https://youtube.com/watch?v=${c.youtube_id}" target="_blank" rel="noopener">YouTube ↗</a>` : ""}
+        <div class="actions">
+          ${c.status === "ready" ? `<button class="primary" data-cact="schedule">Schedule</button><button data-cact="now">Post now</button>` : ""}
+          ${c.path ? `<a href="/api/compilations/${c.id}/video" download><button class="ghost">Download</button></a>` : ""}
+          ${c.status !== "building" ? `<button class="ghost danger" data-cact="delete">Delete</button>` : ""}
+        </div></div></div>`).join("")
+    : `<p class="muted small">None yet.</p>`;
+}
+$("#comp-build").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try { await api("/api/compilations/build", { method: "POST" }); toast("Building the compilation - this takes a few minutes"); compSig = ""; setTimeout(loadComps, 1500); }
+  finally { e.target.disabled = false; }
+});
+$("#comps").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-cact]"); if (!b) return;
+  const id = b.closest(".comp").dataset.id;
+  b.disabled = true;
+  try {
+    if (b.dataset.cact === "schedule") { await api(`/api/compilations/${id}/approve`, { method: "POST" }); toast("Scheduled"); }
+    if (b.dataset.cact === "now") { await api(`/api/compilations/${id}/approve?now=true`, { method: "POST" }); toast("Uploading"); }
+    if (b.dataset.cact === "delete" && confirm("Delete this compilation?")) await api(`/api/compilations/${id}`, { method: "DELETE" });
+  } finally { b.disabled = false; compSig = ""; loadComps(); }
+});
+
 async function loadClips() {
+  loadComps().catch(() => {});
   const qs = new URLSearchParams();
   if (clipFilter) qs.set("status", clipFilter);
   if ($("#clip-score").value) qs.set("min_score", $("#clip-score").value);
@@ -592,6 +630,10 @@ const SETTINGS_HELP = {
   end_card_text: ["Branding · end card text", "Emoji may not show up - plain text works best"],
   end_card_sec: ["Branding · end card length (sec)", "0.5 to 3"],
   logo_file: ["Branding · logo file", "Path to a square logo (or upload one above). Blank = no logo"],
+  compilation_enabled: ["Weekly Best-of compilation", "Build a landscape countdown of the week's top clips (you approve it before upload)"],
+  compilation_day: ["Compilation day", "e.g. Sunday"],
+  compilation_time: ["Compilation time", "e.g. 6 PM (in your Schedule time zone)"],
+  compilation_size: ["Clips in the compilation", "Top N clips of the week, counted down"],
   twitch_clips_enabled: ["Use popular Twitch clips", "Also clip moments viewers clipped on Twitch (needs Twitch API keys). Only while the streamer is live."],
   twitch_clip_min_views: ["Twitch clip minimum views", "Only clips with at least this many views count"],
   twitch_clips_per_hour: ["Twitch clips per streamer per hour", "Cap on how many Twitch-clip moments get processed (each costs AI like a normal clip)"],

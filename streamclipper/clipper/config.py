@@ -74,6 +74,10 @@ DEFAULT_SETTINGS = {
     "end_card_text": "Follow for more",
     "end_card_sec": 1.2,
     "logo_file": "branding/e-sgm-yellow.png",  # relative to the app folder, or an uploaded logo; blank = no logo
+    "compilation_enabled": True,  # build a weekly "Best of" countdown video
+    "compilation_day": "Sunday",
+    "compilation_time": "6 PM",  # Eastern (or your Schedule time zone)
+    "compilation_size": 10,  # how many clips in the countdown
     "twitch_clips_enabled": True,  # also clip moments viewers clipped on Twitch (needs Twitch API keys)
     "twitch_clip_min_views": 20,  # a Twitch clip needs this many views to count
     "twitch_clips_per_hour": 2,  # max Twitch-clip moments per streamer per hour (each costs like a normal clip)  # shift new cuts by how you usually adjust them (no AI credits)  # extra time kept after every cut (raise if clips end too early)

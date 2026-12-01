@@ -59,6 +59,12 @@ CREATE TABLE IF NOT EXISTS rules (
   active INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS compilations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created REAL NOT NULL, week TEXT, status TEXT NOT NULL,   -- building | ready | scheduled | published | failed
+  clip_ids TEXT, title TEXT, description TEXT, path TEXT, duration REAL,
+  youtube_id TEXT, publish_at REAL, error TEXT
+);
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts REAL NOT NULL, clip_id INTEGER, channel TEXT,

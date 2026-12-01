@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import db, decisions, learner, schedule, timing, twitch_clips
+from . import compilation, db, decisions, learner, schedule, timing, twitch_clips
 from .config import ROOT, env, has_anthropic, has_twitch_api, has_youtube
 from .monitor import Monitor
 from .pipeline import Pipeline
@@ -503,6 +503,13 @@ def put_settings(body: dict):
     if "watermark_position" in body and body["watermark_position"] not in (
             "top-left", "top-right", "bottom-left", "bottom-right"):
         raise HTTPException(400, "watermark position must be top-left, top-right, bottom-left or bottom-right")
+    if "compilation_day" in body and str(body["compilation_day"]).strip().lower() not in compilation.DAYS:
+        raise HTTPException(400, "compilation day must be a day of the week, e.g. Sunday")
+    if "compilation_time" in body:
+        try:
+            compilation.parse_time(body["compilation_time"])
+        except ValueError:
+            raise HTTPException(400, "compilation time should look like 6 PM or 6:30 PM")
     for key in ("work_hours", "pause_hours"):
         if key in body:
             schedule.parse_hours(body[key])  # raises ValueError -> 400 with a readable message
@@ -567,6 +574,54 @@ def reset_timing_learning():
 @app.get("/api/decisions")
 def decisions_summary():
     return decisions.summary()
+
+
+@app.get("/api/compilations")
+def list_compilations():
+    rows = db.q("SELECT * FROM compilations ORDER BY id DESC LIMIT 10")
+    for r in rows:
+        r["clip_ids"] = json.loads(r["clip_ids"] or "[]")
+    return rows
+
+
+@app.post("/api/compilations/build")
+async def build_compilation(days: int = 7):
+    if db.one("SELECT id FROM compilations WHERE status='building'"):
+        raise HTTPException(409, "a compilation is already being built")
+    if len(compilation.pick_clips(days)) < 3:
+        raise HTTPException(400, "need at least 3 good clips from the last week to build a compilation")
+
+    async def run():
+        try:
+            await asyncio.to_thread(compilation.build, days)
+        except Exception as exc:  # noqa: BLE001
+            db.log(f"compilation failed: {exc}", "error")
+
+    asyncio.create_task(run())
+    return {"ok": True}
+
+
+@app.get("/api/compilations/{comp_id}/video")
+def compilation_video(comp_id: int):
+    c = db.one("SELECT path FROM compilations WHERE id=?", (comp_id,))
+    if not c or not c["path"] or not Path(c["path"]).exists():
+        raise HTTPException(404)
+    return FileResponse(c["path"], media_type="video/mp4", filename=f"best-of-{comp_id}.mp4")
+
+
+@app.post("/api/compilations/{comp_id}/approve")
+async def approve_compilation(comp_id: int, now: bool = False):
+    try:
+        await asyncio.to_thread(compilation.publish, comp_id, now)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc))
+    return {"ok": True}
+
+
+@app.delete("/api/compilations/{comp_id}")
+def delete_compilation(comp_id: int):
+    compilation.delete(comp_id)
+    return {"ok": True}
 
 
 @app.post("/api/learn-now")

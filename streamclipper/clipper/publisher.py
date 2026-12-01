@@ -41,21 +41,20 @@ def next_slot() -> float:
     return base
 
 
-def upload_youtube(clip: dict, publish_at: float | None) -> str:
+def upload_video(path: Path, title: str, description: str, tags: list[str], publish_at: float | None,
+                 category: str = "20") -> str:
+    """Resumable upload to YouTube. publish_at = schedule (private until then); None = public now."""
     if not has_youtube():
         raise RuntimeError("YouTube credentials not configured")
-    title = (clip["title"] or "Stream moment")[:95]
-    if "#shorts" not in title.lower() and len(title) < 88:
-        title += " #shorts"
     status: dict = {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
     if publish_at:
         status = {"privacyStatus": "private", "selfDeclaredMadeForKids": False,
                   "publishAt": datetime.fromtimestamp(publish_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-    meta = {"snippet": {"title": title, "description": clip.get("description") or "", "categoryId": "20",
-                        "tags": ["shorts", "stream", "clips", clip.get("channel") or ""]},
+    meta = {"snippet": {"title": title[:100], "description": description[:4900], "categoryId": category,
+                        "tags": [t for t in tags if t][:15]},
             "status": status}
-    path = Path(clip["output_path"])
-    with httpx.Client(timeout=600) as c:
+    path = Path(path)
+    with httpx.Client(timeout=1800) as c:
         init = c.post("https://www.googleapis.com/upload/youtube/v3/videos",
                       params={"uploadType": "resumable", "part": "snippet,status"},
                       headers={**_auth(), "Content-Type": "application/json; charset=UTF-8",
@@ -67,6 +66,14 @@ def upload_youtube(clip: dict, publish_at: float | None) -> str:
                     headers={**_auth(), "Content-Type": "video/mp4"})
         put.raise_for_status()
         return put.json()["id"]
+
+
+def upload_youtube(clip: dict, publish_at: float | None) -> str:
+    title = (clip["title"] or "Stream moment")[:95]
+    if "#shorts" not in title.lower() and len(title) < 88:
+        title += " #shorts"
+    return upload_video(Path(clip["output_path"]), title, clip.get("description") or "",
+                        ["shorts", "stream", "clips", clip.get("channel") or ""], publish_at)
 
 
 def post_comment(video_id: str, text: str) -> None:
