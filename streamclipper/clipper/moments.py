@@ -21,6 +21,21 @@ def probe_duration(path: Path) -> float:
         return 0.0
 
 
+def load_audio(path: Path):
+    """16 kHz mono float32 audio via ffmpeg.
+
+    We decode ourselves instead of letting faster-whisper use PyAV: newer PyAV releases dropped an
+    argument faster-whisper passes ("open() got an unexpected keyword argument 'metadata_errors'").
+    """
+    import numpy as np
+
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path), "-vn", "-ac", "1",
+                        "-ar", "16000", "-f", "f32le", "-"], capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"could not read audio: {r.stderr.decode(errors='ignore')[-300:]}")
+    return np.frombuffer(r.stdout, dtype=np.float32).copy()
+
+
 def transcribe(path: Path) -> dict:
     """Returns {"segments": [{s,e,text}], "words": [{w,s,e}]} - empty if faster-whisper is not installed."""
     global _whisper
@@ -32,7 +47,7 @@ def transcribe(path: Path) -> dict:
     if _whisper is None:
         _whisper = WhisperModel(WHISPER_MODEL, device="auto", compute_type="auto",
                                 cpu_threads=schedule.whisper_threads())
-    segs, _info = _whisper.transcribe(str(path), word_timestamps=True, vad_filter=True)
+    segs, _info = _whisper.transcribe(load_audio(path), word_timestamps=True, vad_filter=True)
     segments, words = [], []
     for seg in segs:
         segments.append({"s": round(seg.start, 2), "e": round(seg.end, 2), "text": seg.text.strip()})
