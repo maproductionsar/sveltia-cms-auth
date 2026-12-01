@@ -614,6 +614,20 @@ def dismiss_discovery(login: str):
     return {"ok": True}
 
 
+@app.get("/api/storage")
+async def get_storage():
+    from . import storage
+
+    return await asyncio.to_thread(storage.usage)
+
+
+@app.post("/api/storage/cleanup")
+async def run_cleanup():
+    from . import storage
+
+    return await asyncio.to_thread(storage.cleanup)
+
+
 @app.get("/api/compilations")
 def list_compilations():
     rows = db.q("SELECT * FROM compilations ORDER BY id DESC LIMIT 10")

@@ -675,6 +675,10 @@ const SETTINGS_HELP = {
   compilation_size: ["Clips in the compilation", "Top N clips of the week, counted down"],
   title_testing: ["Title testing", "If a Short is underperforming after a day, try its alternative title and keep whichever does better"],
   smart_posting: ["Smart posting times", "Schedule uploads into your best-performing hours (see the Schedule tab)"],
+  keep_recordings_days: ["Storage · keep raw recordings (days)", "For finished clips. Keep at least 8 so the weekly compilation can use them"],
+  keep_rejected_days: ["Storage · keep rejected/failed clips (days)", "Then all their files are deleted"],
+  keep_published_days: ["Storage · keep published Shorts locally (days)", "They're on YouTube anyway. 0 = keep forever"],
+  min_free_gb: ["Storage · emergency cleanup below (GB free)", "Deletes the oldest raw recordings when the drive gets this full. 0 = off"],
   discovery_enabled: ["Streamer discovery", "Suggest new streamers to track (Streamers tab). Twitch API only, no AI credits."],
   discovery_min_viewers: ["Discovery · minimum viewers", "Ignore streams smaller than this"],
   discovery_max_viewers: ["Discovery · maximum viewers", "0 = no limit. Set e.g. 50000 to skip the giants other clip channels already cover"],
@@ -699,7 +703,20 @@ const SETTINGS_HELP = {
   critic_frames: ["Frames for the critic", "Fewer = cheaper; 5 is a good balance"],
   low_priority: ["Low CPU priority", "Edit at idle priority and leave half the cores free, so your games and apps come first"],
 };
+async function loadStorage() {
+  const s = await api("/api/storage");
+  const pct = s.total_gb ? Math.round(((s.total_gb - s.free_gb) / s.total_gb) * 100) : 0;
+  $("#storage").innerHTML = `StreamClipper is using <b>${s.used_gb} GB</b> · <b>${s.free_gb} GB free</b> of ${s.total_gb} GB on this drive
+    <div class="meter" style="margin-top:6px"><i style="width:${pct}%"></i></div>`;
+}
+$("#cleanup-now").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try { const r = await api("/api/storage/cleanup", { method: "POST" }); toast(`Freed ${r.freed_gb} GB`); loadStorage(); }
+  finally { e.target.disabled = false; }
+});
+
 async function loadSettings() {
+  loadStorage().catch(() => {});
   $("#brand-preview").src = `/api/brand/preview?t=${Date.now()}`;
   const s = await api("/api/settings");
   const form = $("#settings-form");

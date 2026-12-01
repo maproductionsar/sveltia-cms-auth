@@ -78,6 +78,10 @@ DEFAULT_SETTINGS = {
     "compilation_day": "Sunday",
     "compilation_time": "6 PM",  # Eastern (or your Schedule time zone)
     "compilation_size": 10,  # how many clips in the countdown
+    "keep_recordings_days": 8,  # delete raw recordings of finished clips after this many days
+    "keep_rejected_days": 14,  # delete all files of rejected/failed clips after this many days
+    "keep_published_days": 30,  # delete local copies of published Shorts after this many days (0 = keep)
+    "min_free_gb": 20,  # emergency cleanup below this much free space (0 = off)
     "discovery_enabled": True,  # suggest new streamers to track (Twitch API, no AI credits)
     "discovery_min_viewers": 1500,
     "discovery_max_viewers": 0,  # 0 = no limit
