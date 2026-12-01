@@ -1,0 +1,356 @@
+"""Dashboard + API. Run: uvicorn clipper.main:app --port 8000"""
+
+import asyncio
+import base64
+import json
+import secrets
+import tempfile
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request, UploadFile, Form
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import db, learner
+from .config import ROOT, env, has_anthropic, has_twitch_api, has_youtube
+from .monitor import Monitor
+from .pipeline import Pipeline
+
+pipeline = Pipeline()
+monitor = Monitor(pipeline.on_spike)
+pipeline.monitor = monitor
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    db.seed_rules()
+    # anything mid-flight when we last stopped can't resume
+    db.ex("UPDATE clips SET status='failed', stage=NULL, error='interrupted by restart' "
+          "WHERE status IN ('recording','processing')")
+    monitor.start()
+    learn_task = asyncio.create_task(learner.loop())
+    db.log("streamclipper started")
+    yield
+    learn_task.cancel()
+    await monitor.stop()
+
+
+app = FastAPI(title="StreamClipper", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def basic_auth(request: Request, call_next):
+    password = env("DASHBOARD_PASSWORD")
+    if password:
+        header = request.headers.get("authorization", "")
+        ok = False
+        if header.startswith("Basic "):
+            try:
+                _, _, given = base64.b64decode(header[6:]).decode().partition(":")
+                ok = secrets.compare_digest(given, password)
+            except ValueError:
+                ok = False
+        if not ok:
+            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="streamclipper"'})
+    return await call_next(request)
+
+
+# ---------------- status ----------------
+
+@app.get("/api/status")
+def status():
+    cfg_flags = {"anthropic": has_anthropic(), "twitch_api": has_twitch_api(), "youtube": has_youtube(),
+                 "slack": bool(env("SLACK_WEBHOOK_URL")), "chat_connected": monitor.irc_connected}
+    now = time.time()
+    window = float(db.setting("spike_window_sec"))
+    scores = {s["id"]: s for s in learner.source_scores()}
+    streamers = []
+    for s in db.list_streamers():
+        st = monitor.state(s["channel"])
+        n60, _ = st.rate(60, now)
+        nw, kw = st.rate(window, now)
+        rec = monitor.recorders.get(s["channel"])
+        streamers.append({**s, "live": st.live, "category": st.category, "stream_title": st.title,
+                          "viewers": st.viewers, "msgs_per_min": n60, "spike_ratio":
+                          round((nw / window) / max(st.baseline, 0.01), 1) if st.baseline else None,
+                          "recording": bool(rec and rec.running), "last_spike": st.last_spike or None,
+                          "stats": scores.get(s["id"])})
+    counts = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) AS n FROM clips GROUP BY status")}
+    return {"integrations": cfg_flags, "streamers": streamers, "counts": counts}
+
+
+# ---------------- streamers ----------------
+
+class StreamerIn(BaseModel):
+    channel: str
+    platform: str = "twitch"
+    display_name: str | None = None
+    categories: list[str] = Field(default_factory=list)
+    sensitivity: float = 1.0
+    cam: dict | None = None
+    enabled: bool = True
+    notes: str | None = None
+
+
+def _clean_channel(raw: str) -> str:
+    ch = raw.strip().rstrip("/").split("/")[-1].lstrip("@#").lower()
+    if not ch or not all(c.isalnum() or c in "_-." for c in ch):
+        raise HTTPException(400, "invalid channel name")
+    return ch
+
+
+def _check_cam(cam: dict | None) -> str | None:
+    if not cam:
+        return None
+    try:
+        vals = {k: float(cam[k]) for k in ("x", "y", "w", "h")}
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "cam needs numeric x, y, w, h (fractions 0-1)")
+    if not all(0 <= v <= 1 for v in vals.values()) or vals["w"] <= 0 or vals["h"] <= 0:
+        raise HTTPException(400, "cam values must be fractions between 0 and 1")
+    return json.dumps(vals)
+
+
+@app.get("/api/streamers")
+def list_streamers():
+    return db.list_streamers()
+
+
+@app.post("/api/streamers")
+async def add_streamer(body: StreamerIn):
+    ch = _clean_channel(body.channel)
+    if body.platform not in ("twitch", "kick", "youtube"):
+        raise HTTPException(400, "platform must be twitch, kick or youtube")
+    if db.one("SELECT id FROM streamers WHERE platform=? AND channel=?", (body.platform, ch)):
+        raise HTTPException(409, f"{ch} is already being tracked")
+    sid = db.ex("INSERT INTO streamers(platform, channel, display_name, enabled, categories, sensitivity, cam, notes, "
+                "created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (body.platform, ch, body.display_name or ch, int(body.enabled),
+                 json.dumps([c.strip() for c in body.categories if c.strip()]), body.sensitivity,
+                 _check_cam(body.cam), body.notes, time.time()))
+    db.log("now tracking", channel=ch)
+    await monitor.sync()
+    return db.get_streamer(sid)
+
+
+@app.patch("/api/streamers/{sid}")
+async def update_streamer(sid: int, body: dict):
+    s = db.get_streamer(sid)
+    if not s:
+        raise HTTPException(404)
+    fields: dict = {}
+    if "display_name" in body:
+        fields["display_name"] = body["display_name"]
+    if "enabled" in body:
+        fields["enabled"] = int(bool(body["enabled"]))
+    if "categories" in body:
+        fields["categories"] = json.dumps([c.strip() for c in body["categories"] if c.strip()])
+    if "sensitivity" in body:
+        fields["sensitivity"] = float(body["sensitivity"])
+    if "cam" in body:
+        fields["cam"] = _check_cam(body["cam"])
+    if "notes" in body:
+        fields["notes"] = body["notes"]
+    if fields:
+        db.ex(f"UPDATE streamers SET {', '.join(k + '=?' for k in fields)} WHERE id=?", (*fields.values(), sid))
+    await monitor.sync()
+    return db.get_streamer(sid)
+
+
+@app.delete("/api/streamers/{sid}")
+async def delete_streamer(sid: int):
+    s = db.get_streamer(sid)
+    if not s:
+        raise HTTPException(404)
+    db.ex("DELETE FROM streamers WHERE id=?", (sid,))
+    await monitor.sync()
+    db.log("stopped tracking", channel=s["channel"])
+    return {"ok": True}
+
+
+@app.post("/api/streamers/{sid}/clip-now")
+async def clip_now(sid: int):
+    s = db.get_streamer(sid)
+    if not s:
+        raise HTTPException(404)
+    return {"clip_id": await pipeline.clip_now(s)}
+
+
+@app.get("/api/streamers/{sid}/frame")
+def streamer_frame(sid: int):
+    """Latest frame from the buffer - used by the dashboard to draw the cam box."""
+    s = db.get_streamer(sid)
+    rec = monitor.recorders.get(s["channel"]) if s else None
+    segs = rec.segments() if rec else []
+    if len(segs) < 2:
+        raise HTTPException(404, "no recent video - the streamer needs to be live and recording")
+    from .ai import frame_jpeg
+
+    data = frame_jpeg(segs[-2][1], 0.5, width=960)
+    if not data:
+        raise HTTPException(404)
+    return Response(data, media_type="image/jpeg")
+
+
+@app.post("/api/upload")
+async def upload(file: UploadFile, streamer_id: int = Form(...)):
+    """Run the pipeline on a video file (e.g. a VOD you downloaded) - handy for testing the editor."""
+    s = db.get_streamer(streamer_id)
+    if not s:
+        raise HTTPException(404, "streamer not found")
+    suffix = Path(file.filename or "x.mp4").suffix or ".mp4"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        while chunk := await file.read(1 << 20):
+            tmp.write(chunk)
+    return {"clip_id": await pipeline.from_file(s, Path(tmp.name))}
+
+
+# ---------------- clips ----------------
+
+@app.get("/api/clips")
+def list_clips(status: str | None = None, limit: int = 100):
+    if status:
+        rows = db.q("SELECT * FROM clips WHERE status=? ORDER BY id DESC LIMIT ?", (status, limit))
+    else:
+        rows = db.q("SELECT * FROM clips ORDER BY id DESC LIMIT ?", (limit,))
+    out = []
+    for r in rows:
+        r = db.clip_row(r)
+        r.pop("transcript", None)
+        out.append(r)
+    return out
+
+
+@app.get("/api/clips/{cid}")
+def get_clip(cid: int):
+    c = db.get_clip(cid)
+    if not c:
+        raise HTTPException(404)
+    return c
+
+
+@app.get("/api/clips/{cid}/video")
+def clip_video(cid: int):
+    c = db.get_clip(cid)
+    if not c or not c.get("output_path") or not Path(c["output_path"]).exists():
+        raise HTTPException(404)
+    return FileResponse(c["output_path"], media_type="video/mp4", filename=f"clip-{cid}.mp4")
+
+
+@app.patch("/api/clips/{cid}")
+def edit_clip(cid: int, body: dict):
+    allowed = {k: v for k, v in body.items() if k in ("title", "description")}
+    db.update_clip(cid, **allowed)
+    return db.get_clip(cid)
+
+
+@app.post("/api/clips/{cid}/approve")
+async def approve(cid: int, now: bool = False):
+    c = db.get_clip(cid)
+    if not c or c["status"] != "ready":
+        raise HTTPException(400, "only clips in Ready can be published")
+    if not has_youtube():
+        raise HTTPException(400, "YouTube is not configured - download the clip instead")
+    try:
+        await pipeline.publish(cid, now=now)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, str(exc))
+    return db.get_clip(cid)
+
+
+@app.post("/api/clips/{cid}/reject")
+def reject(cid: int):
+    db.update_clip(cid, status="rejected", error="rejected by you")
+    return {"ok": True}
+
+
+@app.post("/api/clips/{cid}/retry")
+async def retry(cid: int):
+    c = db.get_clip(cid)
+    if not c or not c.get("source_path") or not Path(c["source_path"]).exists():
+        raise HTTPException(400, "no source recording to retry from")
+    trig = c.get("trigger") or {}
+    from .moments import probe_duration
+
+    offset = trig.get("offset")
+    if offset is None:
+        offset = max(0.0, probe_duration(Path(c["source_path"])) - float(db.setting("post_spike_sec")))
+    db.update_clip(cid, error=None, attempts=0)
+    asyncio.create_task(pipeline.process(cid, float(offset)))
+    return {"ok": True}
+
+
+@app.delete("/api/clips/{cid}")
+def delete_clip(cid: int):
+    c = db.get_clip(cid)
+    if not c:
+        raise HTTPException(404)
+    import shutil
+
+    from .config import CLIPS_DIR
+
+    shutil.rmtree(CLIPS_DIR / str(cid), ignore_errors=True)
+    db.ex("DELETE FROM clips WHERE id=?", (cid,))
+    return {"ok": True}
+
+
+# ---------------- settings, rules, events ----------------
+
+@app.get("/api/settings")
+def get_settings():
+    return db.get_settings()
+
+
+@app.put("/api/settings")
+def put_settings(body: dict):
+    out = db.update_settings(body)
+    pipeline._sem = None  # pick up a new max_parallel_jobs
+    return out
+
+
+@app.get("/api/rules")
+def rules():
+    return db.q("SELECT * FROM rules ORDER BY active DESC, id DESC")
+
+
+@app.post("/api/rules")
+def add_rule(body: dict):
+    text = str(body.get("text", "")).strip()
+    if not text:
+        raise HTTPException(400, "empty rule")
+    rid = db.ex("INSERT INTO rules(text, source, active, created_at) VALUES(?, 'manual', 1, ?)", (text, time.time()))
+    return db.one("SELECT * FROM rules WHERE id=?", (rid,))
+
+
+@app.patch("/api/rules/{rid}")
+def toggle_rule(rid: int, body: dict):
+    db.ex("UPDATE rules SET active=? WHERE id=?", (int(bool(body.get("active"))), rid))
+    return {"ok": True}
+
+
+@app.delete("/api/rules/{rid}")
+def delete_rule(rid: int):
+    db.ex("DELETE FROM rules WHERE id=?", (rid,))
+    return {"ok": True}
+
+
+@app.get("/api/events")
+def events(limit: int = 200):
+    return db.q("SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,))
+
+
+@app.post("/api/learn-now")
+async def learn_now():
+    await learner.tick()
+    return {"ok": True}
+
+
+@app.exception_handler(ValueError)
+async def value_error(_req: Request, exc: ValueError):
+    return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
+app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")

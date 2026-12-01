@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>StreamClipper</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">✂️ StreamClipper</div>
+    <nav>
+      <button data-tab="streamers" class="active">Streamers</button>
+      <button data-tab="clips">Clips <span id="ready-badge" class="badge hidden"></span></button>
+      <button data-tab="rules">Rules</button>
+      <button data-tab="activity">Activity</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+    <div id="integrations" class="integrations"></div>
+  </header>
+
+  <main>
+    <!-- STREAMERS -->
+    <section id="tab-streamers" class="tab active">
+      <form id="add-form" class="card add">
+        <h2>Track a streamer</h2>
+        <div class="row">
+          <select name="platform">
+            <option value="twitch">Twitch</option>
+            <option value="kick">Kick (record + manual clip only)</option>
+            <option value="youtube">YouTube (record + manual clip only)</option>
+          </select>
+          <input name="channel" placeholder="channel name or URL, e.g. kaicenat" required />
+          <input name="categories" placeholder="categories to clip (blank = anything) e.g. Just Chatting, Fortnite" />
+          <button type="submit" class="primary">Add</button>
+        </div>
+      </form>
+      <div id="streamers" class="grid"></div>
+    </section>
+
+    <!-- CLIPS -->
+    <section id="tab-clips" class="tab">
+      <div class="toolbar">
+        <div id="clip-filters" class="chips"></div>
+        <form id="upload-form" class="upload">
+          <select name="streamer_id" id="upload-streamer"></select>
+          <input type="file" name="file" accept="video/*" required />
+          <button class="ghost">Process a video file</button>
+        </form>
+      </div>
+      <div id="clips" class="grid clips"></div>
+    </section>
+
+    <!-- RULES -->
+    <section id="tab-rules" class="tab">
+      <div class="card">
+        <h2>House rules</h2>
+        <p class="muted">Fed to the moment finder and the virality critic. Learned rules are added hourly from your
+          YouTube stats; turn off any you disagree with.</p>
+        <form id="rule-form" class="row">
+          <input name="text" placeholder="Add your own rule, e.g. Always keep the streamer's scream in" required />
+          <button class="primary">Add rule</button>
+        </form>
+        <ul id="rules" class="rules"></ul>
+      </div>
+      <div class="card">
+        <h2>Source scoring</h2>
+        <p class="muted">Which streamers are actually worth tracking, based on clip yield and views.</p>
+        <table id="sources"></table>
+        <button id="learn-now" class="ghost">Run learning + report now</button>
+      </div>
+    </section>
+
+    <!-- ACTIVITY -->
+    <section id="tab-activity" class="tab">
+      <div class="card"><ul id="events" class="events"></ul></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="tab">
+      <form id="settings-form" class="card settings"></form>
+    </section>
+  </main>
+
+  <!-- cam picker -->
+  <dialog id="cam-dialog">
+    <h3>Mark the webcam area</h3>
+    <p class="muted">Drag a box around the streamer's face cam. Leave empty for the full-frame layout.</p>
+    <div class="cam-wrap"><img id="cam-img" alt="latest frame" /><div id="cam-box"></div></div>
+    <div class="row end">
+      <button id="cam-clear" class="ghost">No cam</button>
+      <button id="cam-cancel" class="ghost">Cancel</button>
+      <button id="cam-save" class="primary">Save</button>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

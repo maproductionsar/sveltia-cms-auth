@@ -1,0 +1,71 @@
+# StreamClipper
+
+Watches the streamers you pick, notices when their chat explodes, cuts the moment into a vertical Short,
+has an independent AI critic score it, and publishes the good ones to YouTube. It works for any game or
+category, and you manage everything from a web dashboard.
+
+```
+chat spike ─▶ rolling recording ─▶ Whisper transcript ─▶ Claude picks the moment ─▶ 9:16 edit
+   ▲                                                                                   │
+   │                         hourly: stats ─▶ learned rules ◀──────────────────────────┤
+   │                                                                                   ▼
+dashboard (add/remove streamers, categories, cam box, approve)  ◀── quality gate + virality critic
+                                                                                       │
+                                                                     YouTube upload + schedule + Slack
+```
+
+## Modules
+
+| Module | File | What it does |
+|---|---|---|
+| live-monitor | `clipper/monitor.py` | Reads Twitch chat anonymously. Compares the chat rate with each channel's normal rate and counts keywords (LMAO, KEKW, ???, CLIP IT…). Polls live status and the current category. |
+| recorder | `clipper/recorder.py` | Keeps a rolling buffer (default 3 min) of each live stream using streamlink and ffmpeg. |
+| find-moments | `clipper/moments.py` | Transcribes with faster-whisper. Claude reads the transcript, the chat burst and frames, then picks tight cut points. Cuts snap to sentence boundaries. |
+| edit-clip | `clipper/editor.py` | Renders 1080×1920: cam on top with gameplay below (or full frame over a blurred fill), word-by-word captions, a hook line, a zoom and sound effect on the punchline, and loudness normalisation at a constant 30 fps. |
+| quality-gate | `clipper/critic.py` | Uses ffprobe to check resolution, audio and duration. Also checks for freezes, black opening frames and long silences. |
+| virality-critic | `clipper/critic.py` | A separate Claude call that never saw the edit scores hook, retention, shareability and cut quality. If a clip fails, it gets fixes and is re-cut, up to N tries. |
+| publish | `clipper/publisher.py` | Uploads to YouTube with scheduling and spaced slots. Posts the comment once the video is live. |
+| learner + source-scoring | `clipper/learner.py` | Runs hourly. Pulls views and retention, ranks streamers, has Claude turn the data into new house rules and posts a Slack report. |
+| notifications | `clipper/notify.py` | Sends Slack webhook messages for new clips, uploads and the hourly status. |
+
+## Run it
+
+Requirements: Python 3.10+, ffmpeg, and a machine that stays on. A GPU helps Whisper but isn't required.
+
+```bash
+cd streamclipper
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env        # fill in what you have (see below)
+uvicorn clipper.main:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000. If you expose it beyond localhost, set `DASHBOARD_PASSWORD` in `.env`, which turns on basic auth.
+
+### What each key unlocks (all optional, the app runs without them)
+
+| Key | Without it |
+|---|---|
+| `ANTHROPIC_API_KEY` | Cuts are a heuristic window around the spike, scores come from spike strength, and nothing is learned. |
+| `TWITCH_CLIENT_ID/SECRET` | No live/offline status and **no category filtering**. Recorders keep retrying instead. |
+| `YOUTUBE_*` | Clips stay in **Ready**, and you download them yourself. |
+| `SLACK_WEBHOOK_URL` | No Slack reports. |
+| faster-whisper installed | No captions, and the moment finder has no transcript. |
+
+For a YouTube refresh token, create an OAuth client ("Desktop app") in Google Cloud. Enable YouTube Data API v3 and
+YouTube Analytics API, then authorise once (for example with the OAuth Playground) using the scopes listed in `.env.example`.
+
+## Using the dashboard
+
+- **Streamers**: add a channel name or URL. Set the **categories** to clip (`Just Chatting, Valorant, Grand Theft Auto V`…) or leave them blank for anything. Each streamer has a **sensitivity** slider, an on/off toggle, **Remove**, and **Clip now**, which clips the last minute on demand. **Set cam box** shows a live frame where you drag a box around the webcam, which turns on the cam-on-top layout.
+- **Clips**: preview every clip and see its scores, the critic's history and errors. **Schedule** puts it in the next free upload slot, **Post now** publishes right away, and you can also Reject, Retry or Download (for TikTok/IG). **Process a video file** runs the whole pipeline on a VOD you upload, which is handy for testing.
+- **Rules**: the house rules both AI steps follow. Learned rules show up here, and you can toggle or add your own. Source scoring shows which streamers earn their place.
+- **Settings**: spike thresholds, keywords, clip length, minimum score, auto-publish (off by default, so you sign off on every clip), and upload spacing.
+- Drop `.mp3`/`.wav` sound effects into `assets/sfx/` and one gets mixed in at the punchline.
+
+## Limits to know about
+
+- Spike detection from chat is Twitch-only. Kick and YouTube channels can be recorded and clipped with **Clip now**.
+- Instagram Reels and TikTok posting need approved developer apps from Meta/TikTok, so those clips are download-only for now.
+- The YouTube API can post a comment but cannot pin it. Pin it in Studio.
+- Only post clips from streamers whose rules allow it, and check each platform's reuse policies. Many large streamers are fine with clip channels, but not all are.

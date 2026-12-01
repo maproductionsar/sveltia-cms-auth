@@ -1,0 +1,101 @@
+"""publish: YouTube Data API upload + scheduling, comment posting, and stats for the learner.
+
+Instagram Reels and TikTok need app review from Meta/TikTok before their APIs allow posting, so for now
+clips can be downloaded from the dashboard for those platforms.
+"""
+
+import json
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import httpx
+
+from . import db
+from .config import env, has_youtube
+
+_token: tuple[str, float] | None = None
+
+
+def _access_token() -> str:
+    global _token
+    if _token and _token[1] > time.time() + 60:
+        return _token[0]
+    r = httpx.post("https://oauth2.googleapis.com/token", data={
+        "client_id": env("YOUTUBE_CLIENT_ID"), "client_secret": env("YOUTUBE_CLIENT_SECRET"),
+        "refresh_token": env("YOUTUBE_REFRESH_TOKEN"), "grant_type": "refresh_token"}, timeout=30)
+    r.raise_for_status()
+    data = r.json()
+    _token = (data["access_token"], time.time() + data.get("expires_in", 3600))
+    return _token[0]
+
+
+def _auth() -> dict:
+    return {"Authorization": f"Bearer {_access_token()}"}
+
+
+def next_slot() -> float:
+    gap = float(db.setting("schedule_gap_min")) * 60
+    last = db.one("SELECT MAX(publish_at) AS t FROM clips WHERE status IN ('scheduled','published')")
+    base = max(time.time() + 300, (last["t"] or 0) + gap)
+    return base
+
+
+def upload_youtube(clip: dict, publish_at: float | None) -> str:
+    if not has_youtube():
+        raise RuntimeError("YouTube credentials not configured")
+    title = (clip["title"] or "Stream moment")[:95]
+    if "#shorts" not in title.lower() and len(title) < 88:
+        title += " #shorts"
+    status: dict = {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
+    if publish_at:
+        status = {"privacyStatus": "private", "selfDeclaredMadeForKids": False,
+                  "publishAt": datetime.fromtimestamp(publish_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    meta = {"snippet": {"title": title, "description": clip.get("description") or "", "categoryId": "20",
+                        "tags": ["shorts", "stream", "clips", clip.get("channel") or ""]},
+            "status": status}
+    path = Path(clip["output_path"])
+    with httpx.Client(timeout=600) as c:
+        init = c.post("https://www.googleapis.com/upload/youtube/v3/videos",
+                      params={"uploadType": "resumable", "part": "snippet,status"},
+                      headers={**_auth(), "Content-Type": "application/json; charset=UTF-8",
+                               "X-Upload-Content-Type": "video/mp4",
+                               "X-Upload-Content-Length": str(path.stat().st_size)},
+                      content=json.dumps(meta))
+        init.raise_for_status()
+        put = c.put(init.headers["Location"], content=path.read_bytes(),
+                    headers={**_auth(), "Content-Type": "video/mp4"})
+        put.raise_for_status()
+        return put.json()["id"]
+
+
+def post_comment(video_id: str, text: str) -> None:
+    """Note: the YouTube API cannot pin comments - pin it from YouTube Studio if you want it on top."""
+    r = httpx.post("https://www.googleapis.com/youtube/v3/commentThreads", params={"part": "snippet"},
+                   headers=_auth(), timeout=30,
+                   json={"snippet": {"videoId": video_id, "topLevelComment": {"snippet": {"textOriginal": text}}}})
+    r.raise_for_status()
+
+
+def fetch_stats(video_ids: list[str]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for i in range(0, len(video_ids), 50):
+        r = httpx.get("https://www.googleapis.com/youtube/v3/videos", headers=_auth(), timeout=30,
+                      params={"part": "statistics,status", "id": ",".join(video_ids[i:i + 50])})
+        r.raise_for_status()
+        for item in r.json().get("items", []):
+            st = item.get("statistics", {})
+            out[item["id"]] = {"views": int(st.get("viewCount", 0)), "likes": int(st.get("likeCount", 0)),
+                               "privacy": item["status"]["privacyStatus"]}
+    # retention (average % viewed) - needs the yt-analytics.readonly scope; skipped if not granted
+    for vid in video_ids:
+        try:
+            r = httpx.get("https://youtubeanalytics.googleapis.com/v2/reports", headers=_auth(), timeout=30, params={
+                "ids": "channel==MINE", "startDate": "2020-01-01",
+                "endDate": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                "metrics": "averageViewPercentage", "filters": f"video=={vid}"})
+            if r.status_code == 200 and r.json().get("rows"):
+                out.setdefault(vid, {})["retention"] = float(r.json()["rows"][0][0])
+        except httpx.HTTPError:
+            break
+    return out

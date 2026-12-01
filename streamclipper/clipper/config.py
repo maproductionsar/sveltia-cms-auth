@@ -1,0 +1,72 @@
+"""Environment-driven configuration. Values that change at runtime live in the DB settings table."""
+
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_dotenv() -> None:
+    env_file = ROOT / ".env"
+    if not env_file.exists():
+        return
+    for line in env_file.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
+
+
+def env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default)
+
+
+DATA_DIR = (ROOT / env("DATA_DIR", "./data")).resolve()
+BUFFER_DIR = DATA_DIR / "buffers"
+CLIPS_DIR = DATA_DIR / "clips"
+DB_PATH = DATA_DIR / "clipper.db"
+SFX_DIR = ROOT / "assets" / "sfx"
+
+for _d in (DATA_DIR, BUFFER_DIR, CLIPS_DIR):
+    _d.mkdir(parents=True, exist_ok=True)
+
+CLAUDE_MODEL = env("CLAUDE_MODEL", "claude-opus-5-5")
+WHISPER_MODEL = env("WHISPER_MODEL", "small")
+
+
+def has_anthropic() -> bool:
+    return bool(env("ANTHROPIC_API_KEY") or env("ANTHROPIC_AUTH_TOKEN"))
+
+
+def has_twitch_api() -> bool:
+    return bool(env("TWITCH_CLIENT_ID") and env("TWITCH_CLIENT_SECRET"))
+
+
+def has_youtube() -> bool:
+    return bool(env("YOUTUBE_CLIENT_ID") and env("YOUTUBE_CLIENT_SECRET") and env("YOUTUBE_REFRESH_TOKEN"))
+
+
+# Defaults for the runtime-editable settings (shown on the dashboard Settings tab).
+DEFAULT_SETTINGS = {
+    "spike_multiplier": 3.0,  # chat rate must exceed baseline * this
+    "spike_min_messages": 25,  # ...and at least this many msgs in the spike window
+    "spike_window_sec": 10,
+    "spike_keywords": "LMAO,LMFAO,LUL,LULW,KEKW,OMEGALUL,???,CLIP IT,CLIP THAT,NO WAY,WTF,HOLY,💀,😂",
+    "keyword_burst": 12,  # this many keyword hits in the window also counts as a spike
+    "cooldown_sec": 90,
+    "buffer_minutes": 3,  # rolling recording kept per live streamer
+    "post_spike_sec": 20,  # keep recording this long after the spike before cutting
+    "min_clip_sec": 7,
+    "max_clip_sec": 30,
+    "min_score": 7.0,  # virality critic score (0-10) required to publish
+    "max_attempts": 3,
+    "auto_publish": False,  # False = clips wait in "Ready" for your approval on the dashboard
+    "schedule_gap_min": 90,  # spacing between scheduled uploads
+    "global_categories": "",  # comma list; empty = any game/category
+    "pinned_comment": "Who did it best? 👇",
+    "max_parallel_jobs": 1,
+}

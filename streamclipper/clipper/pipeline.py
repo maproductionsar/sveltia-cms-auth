@@ -1,0 +1,178 @@
+"""Orchestrates one clip: capture -> transcribe -> find moment -> edit -> quality gate -> critic loop -> ready/publish."""
+
+import asyncio
+import json
+import shutil
+import time
+from pathlib import Path
+
+from . import critic, db, editor, moments, publisher
+from .config import CLIPS_DIR, has_youtube
+from .notify import slack
+
+
+class Pipeline:
+    def __init__(self) -> None:
+        self.monitor = None  # set by main
+        self._sem: asyncio.Semaphore | None = None
+
+    @property
+    def sem(self) -> asyncio.Semaphore:
+        if self._sem is None:
+            self._sem = asyncio.Semaphore(max(1, int(db.setting("max_parallel_jobs"))))
+        return self._sem
+
+    def _new_clip(self, streamer: dict, info: dict) -> int:
+        return db.ex(
+            "INSERT INTO clips(streamer_id, channel, status, stage, detected_at, category, trigger, updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (streamer["id"], streamer["channel"], "recording", "waiting for the aftermath", info["ts"],
+             info.get("category"), json.dumps(info), time.time()))
+
+    # ---------- entry points ----------
+
+    async def on_spike(self, streamer: dict, state, info: dict) -> None:
+        cid = self._new_clip(streamer, info)
+        rec = self.monitor.recorders.get(streamer["channel"]) if self.monitor else None
+        if not rec or not rec.running:
+            db.update_clip(cid, status="failed", stage=None, error="recorder was not running for this streamer")
+            return
+        cfg = db.get_settings()
+        before = min(float(cfg["buffer_minutes"]) * 60 - 10, 75)
+        try:
+            src, offset = await rec.capture(info["ts"], before, float(cfg["post_spike_sec"]),
+                                            CLIPS_DIR / str(cid) / "source.mp4")
+        except Exception as exc:  # noqa: BLE001
+            db.update_clip(cid, status="failed", stage=None, error=f"capture failed: {exc}")
+            db.log(f"clip #{cid}: capture failed: {exc}", "error", streamer["channel"])
+            return
+        db.update_clip(cid, source_path=str(src))
+        await self.process(cid, offset)
+
+    async def clip_now(self, streamer: dict) -> int:
+        st = self.monitor.state(streamer["channel"])
+        now = time.time()
+        info = {"ts": now, "manual": True, "chat": st.sample(now - 20), "category": st.category,
+                "title": st.title, "ratio": None}
+        cid = self._new_clip(streamer, info)
+        rec = self.monitor.recorders.get(streamer["channel"])
+        if not rec or not rec.running:
+            db.update_clip(cid, status="failed", error="recorder is not running (is the streamer live?)")
+            return cid
+
+        async def run() -> None:
+            try:
+                src, offset = await rec.capture(now, 60, 3, CLIPS_DIR / str(cid) / "source.mp4")
+            except Exception as exc:  # noqa: BLE001
+                db.update_clip(cid, status="failed", error=f"capture failed: {exc}")
+                return
+            db.update_clip(cid, source_path=str(src))
+            await self.process(cid, offset)
+
+        asyncio.create_task(run())
+        return cid
+
+    async def from_file(self, streamer: dict, path: Path) -> int:
+        dur = moments.probe_duration(path)
+        info = {"ts": time.time(), "manual": True, "upload": True, "chat": [], "category": None, "ratio": None}
+        cid = self._new_clip(streamer, info)
+        dest = CLIPS_DIR / str(cid) / ("source" + path.suffix)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(path), dest)
+        db.update_clip(cid, source_path=str(dest))
+        asyncio.create_task(self.process(cid, dur * 0.6))
+        return cid
+
+    async def process(self, cid: int, spike_offset: float) -> None:
+        clip = db.get_clip(cid)
+        db.update_clip(cid, status="processing", stage="queued",
+                       trigger={**(clip.get("trigger") or {}), "offset": spike_offset})
+        async with self.sem:
+            try:
+                await asyncio.to_thread(self._process_sync, cid, spike_offset)
+            except Exception as exc:  # noqa: BLE001
+                db.update_clip(cid, status="failed", stage=None, error=str(exc)[:2000])
+                db.log(f"clip #{cid} failed: {exc}", "error")
+                return
+        clip = db.get_clip(cid)
+        if clip["status"] == "ready":
+            await slack(f":clapper: Clip #{cid} ready from *{clip['channel']}*: {clip['title']} "
+                        f"(score {clip['scores'].get('overall') if clip['scores'] else '?'}/10)")
+            if db.setting("auto_publish") and has_youtube():
+                await self.publish(cid)
+
+    # ---------- the actual work (runs in a thread) ----------
+
+    def _process_sync(self, cid: int, spike_offset: float) -> None:
+        clip = db.get_clip(cid)
+        streamer = db.get_streamer(clip["streamer_id"]) or {"channel": clip["channel"], "platform": "twitch",
+                                                           "cam": None, "display_name": None}
+        cfg = db.get_settings()
+        src = Path(clip["source_path"])
+
+        db.update_clip(cid, stage="transcribing")
+        tr = moments.transcribe(src)
+        db.update_clip(cid, transcript=tr)
+
+        db.update_clip(cid, stage="finding the moment")
+        m = moments.find_moment(src, tr, clip["trigger"] or {}, streamer, spike_offset, cfg)
+        if not m.worth_clipping:
+            db.update_clip(cid, status="rejected", stage=None, error=f"not clip-worthy: {m.reason}",
+                           start=m.start, end=m.end, title=m.title)
+            db.log(f"clip #{cid} skipped: {m.reason}", channel=clip["channel"])
+            return
+        start, end, title = m.start, m.end, m.title
+        duration = moments.probe_duration(src)
+        history = []
+        for attempt in range(1, int(cfg["max_attempts"]) + 1):
+            db.update_clip(cid, stage=f"editing (attempt {attempt})", start=start, end=end, title=title,
+                           hook=m.hook_text, description=m.description, attempts=attempt)
+            out = CLIPS_DIR / str(cid) / f"short_v{attempt}.mp4"
+            editor.render(src, out, start, end, streamer.get("cam"), tr["words"], m.punchline_at, m.hook_text)
+
+            db.update_clip(cid, stage=f"quality gate (attempt {attempt})")
+            issues = critic.quality_gate(out, end - start)
+            hard = [i for i in issues if "silence" not in i]
+            if hard:
+                history.append({"attempt": attempt, "quality_gate": issues})
+                db.update_clip(cid, fixes=history)
+                continue
+
+            db.update_clip(cid, stage=f"virality critic (attempt {attempt})")
+            text = moments.transcript_text(tr, start, end)
+            c = critic.score(out, {**clip, "title": title, "hook": m.hook_text}, text, end - start,
+                             streamer.get("display_name") or streamer["channel"])
+            history.append({"attempt": attempt, "score": c.overall, "summary": c.summary, "fixes": c.fixes,
+                            "quality_gate": issues})
+            db.update_clip(cid, output_path=str(out), scores=c.model_dump(), fixes=history)
+            if c.overall >= float(cfg["min_score"]):
+                db.update_clip(cid, status="ready", stage=None, title=c.better_title or title)
+                db.log(f"clip #{cid} passed ({c.overall}/10): {c.better_title or title}", channel=clip["channel"])
+                return
+            if not (c.start_shift or c.end_shift or c.better_title):
+                break  # critic has no actionable fix - no point re-cutting
+            start = max(0.0, start + c.start_shift)
+            end = min(duration, max(start + cfg["min_clip_sec"], end + c.end_shift))
+            title = c.better_title or title
+        db.update_clip(cid, status="rejected", stage=None, error="below the score threshold after all attempts")
+        db.log(f"clip #{cid} rejected by critic", channel=clip["channel"])
+
+    # ---------- publishing ----------
+
+    async def publish(self, cid: int, now: bool = False) -> None:
+        clip = db.get_clip(cid)
+        if not clip or not clip.get("output_path"):
+            raise RuntimeError("clip has no rendered video")
+        publish_at = None if now else publisher.next_slot()
+        db.update_clip(cid, stage="uploading")
+        try:
+            vid = await asyncio.to_thread(publisher.upload_youtube, clip, publish_at)
+        except Exception as exc:  # noqa: BLE001
+            db.update_clip(cid, stage=None, error=f"upload failed: {exc}")
+            db.log(f"clip #{cid} upload failed: {exc}", "error", clip["channel"])
+            raise
+        db.update_clip(cid, status="scheduled" if publish_at else "published", stage=None, youtube_id=vid,
+                       publish_at=publish_at or time.time(), published_at=None if publish_at else time.time())
+        when = time.strftime("%a %H:%M", time.localtime(publish_at)) if publish_at else "now"
+        db.log(f"clip #{cid} uploaded to YouTube ({vid}), goes live {when}", channel=clip["channel"])
+        await slack(f":rocket: Clip #{cid} *{clip['title']}* uploaded - live {when}: https://youtube.com/shorts/{vid}")
