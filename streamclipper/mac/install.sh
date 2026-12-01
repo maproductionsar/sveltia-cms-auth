@@ -84,8 +84,39 @@ cat > "$PLIST" <<EOF
 </dict>
 </plist>
 EOF
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$PLIST"
+plutil -lint "$PLIST" >/dev/null
+DOMAIN="gui/$(id -u)"
+# bootout returns before the old instance is fully gone; bootstrapping too early fails with
+# "Bootstrap failed: 5: Input/output error", so wait for it to disappear first.
+launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+for _ in $(seq 1 20); do
+  launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break
+  sleep 0.5
+done
+if ! launchctl bootstrap "$DOMAIN" "$PLIST" 2>/dev/null; then
+  sleep 2
+  if ! launchctl bootstrap "$DOMAIN" "$PLIST"; then
+    if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
+      launchctl kickstart -k "$DOMAIN/$LABEL"   # already loaded: just restart it
+    else
+      echo
+      echo "macOS refused to start StreamClipper in the background. Open System Settings > General >"
+      echo "Login Items & Extensions, make sure 'python' / StreamClipper is allowed under"
+      echo "'Allow in the Background', then run ./mac/install.sh again." >&2
+      exit 1
+    fi
+  fi
+fi
+
+for _ in $(seq 1 20); do
+  curl -fs "http://127.0.0.1:$PORT/api/status" >/dev/null 2>&1 && break
+  sleep 1
+done
+if ! curl -fs "http://127.0.0.1:$PORT/api/status" >/dev/null 2>&1; then
+  echo "StreamClipper was registered but isn't answering yet. Last log lines:" >&2
+  tail -n 20 "$LOG_DIR/streamclipper.log" >&2 || true
+  exit 1
+fi
 
 echo
 echo "StreamClipper is running and will start automatically when you log in."
