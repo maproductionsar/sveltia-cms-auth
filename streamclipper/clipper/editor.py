@@ -69,6 +69,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 def render(source: Path, out: Path, start: float, end: float, cam: dict | None, words: list[dict],
            punch_at: float | None, hook: str = "") -> Path:
+    source, out = Path(source).resolve(), Path(out).resolve()  # ffmpeg runs with cwd=out.parent
     dur = round(end - start, 2)
     p = (punch_at - start) if punch_at is not None else None
     zoom = f"if(between(t,{p:.2f},{p + 1.6:.2f}),1.18,1)" if p is not None else "1"
@@ -93,12 +94,15 @@ def render(source: Path, out: Path, start: float, end: float, cam: dict | None, 
     out.parent.mkdir(parents=True, exist_ok=True)
     ass = out.with_suffix(".ass")
     ass.write_text(build_ass(words, start, end, hook, caption_y))
-    video += f"[stk]subtitles='{ass.as_posix()}',fps=30,format=yuv420p[v]"
+    # Reference the captions by bare file name and run ffmpeg from that folder: filter arguments are
+    # parsed by ffmpeg itself, and paths with spaces/colons/quotes (e.g. "/Volumes/T7 Blue/...")
+    # break that parsing on some ffmpeg versions.
+    video += f"[stk]subtitles=filename={ass.name},fps=30,format=yuv420p[v]"
 
     inputs = ["-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(source)]
     sfx = [f for f in SFX_DIR.glob("*") if f.suffix.lower() in (".mp3", ".wav", ".ogg", ".m4a")]
     if sfx and p is not None:
-        inputs += ["-i", str(random.choice(sfx))]
+        inputs += ["-i", str(random.choice(sfx).resolve())]
         delay = int(max(0.0, p) * 1000)
         audio = (f"[0:a]aresample=48000[a0];[1:a]aresample=48000,volume=0.7,adelay={delay}|{delay}[a1];"
                  f"[a0][a1]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5[aout]")
@@ -109,7 +113,7 @@ def render(source: Path, out: Path, start: float, end: float, cam: dict | None, 
            "-filter_complex", f"{video};{audio}", "-map", "[v]", "-map", "[aout]",
            "-t", f"{dur:.2f}", "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-g", "60",
            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", str(out)]
-    r = schedule.run(cmd, capture_output=True, text=True)
+    r = schedule.run(cmd, capture_output=True, text=True, cwd=out.parent)
     if r.returncode != 0:
         raise RuntimeError(f"ffmpeg failed: {r.stderr[-800:]}")
     return out
