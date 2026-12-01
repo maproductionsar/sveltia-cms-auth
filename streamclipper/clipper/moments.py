@@ -77,8 +77,9 @@ class Moment(BaseModel):
 
 def pad(start: float, end: float, cfg: dict, duration: float) -> tuple[float, float]:
     """Add the lead-in / tail padding from Settings, within the recording."""
-    return (round(max(0.0, start - float(cfg.get("lead_in_sec", 0))), 2),
-            round(min(duration, end + float(cfg.get("tail_sec", 0))), 2))
+    off_s, off_e = cfg.get("_timing_offsets", (0.0, 0.0))  # learned from your adjustments
+    return (round(max(0.0, start - float(cfg.get("lead_in_sec", 0)) + off_s), 2),
+            round(min(duration, end + float(cfg.get("tail_sec", 0)) + off_e), 2))
 
 
 def snap_to_speech(start: float, end: float, tr: dict, min_len: float, max_len: float, duration: float) -> tuple[float, float]:

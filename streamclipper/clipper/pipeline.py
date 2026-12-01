@@ -6,7 +6,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import critic, db, editor, moments, publisher, schedule
+from . import critic, db, editor, moments, publisher, schedule, timing
 from .config import CLIPS_DIR, has_youtube
 from .notify import slack
 
@@ -136,6 +136,11 @@ class Pipeline:
         streamer = db.get_streamer(clip["streamer_id"]) or {"channel": clip["channel"], "platform": "twitch",
                                                            "cam": None, "display_name": None}
         cfg = db.get_settings()
+        offsets = timing.offsets_for(clip["channel"])
+        cfg["_timing_offsets"] = offsets
+        if offsets != (0.0, 0.0):
+            db.log(f"clip #{cid}: applying learned timing (start {offsets[0]:+.1f}s, end {offsets[1]:+.1f}s)",
+                   channel=clip["channel"])
         src = Path(clip["source_path"])
         force = bool((clip.get("trigger") or {}).get("force"))  # you pressed "Force through"
 
@@ -169,6 +174,7 @@ class Pipeline:
                            hook=m.hook_text, description=m.description, attempts=attempt)
             out = CLIPS_DIR / str(cid) / f"short_v{attempt}.mp4"
             editor.render(src, out, start, end, streamer.get("cam"), tr["words"], m.punchline_at, m.hook_text)
+            timing.remember_cut(cid, start, end, offsets)
 
             db.update_clip(cid, stage=f"quality gate (attempt {attempt})")
             issues = critic.quality_gate(out, end - start)

@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import db, learner, schedule
+from . import db, learner, schedule, timing
 from .config import ROOT, env, has_anthropic, has_twitch_api, has_youtube
 from .monitor import Monitor
 from .pipeline import Pipeline
@@ -317,6 +317,7 @@ async def approve(cid: int, now: bool = False):
         await pipeline.publish(cid, now=now)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, str(exc))
+    timing.record_approval(c)  # published as-is = the timing was right
     return db.get_clip(cid)
 
 
@@ -373,6 +374,7 @@ async def recut(cid: int, body: RecutIn):
     if end - start < 2:
         raise HTTPException(400, "a clip needs to be at least 2 seconds long")
     prev_status = c["status"]
+    timing.record_adjustment(c, round(start, 2), round(end, 2))  # learn from it (no AI)
     db.update_clip(cid, status="processing", stage="re-cutting with your timing", error=None)
 
     async def run() -> None:
@@ -482,6 +484,18 @@ def delete_rule(rid: int):
 @app.get("/api/events")
 def events(limit: int = 200):
     return db.q("SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,))
+
+
+@app.get("/api/timing-learning")
+def timing_learning():
+    return timing.overview()
+
+
+@app.delete("/api/timing-learning")
+def reset_timing_learning():
+    db.ex("DELETE FROM timing_samples")
+    db.log("timing learning reset")
+    return timing.overview()
 
 
 @app.post("/api/learn-now")

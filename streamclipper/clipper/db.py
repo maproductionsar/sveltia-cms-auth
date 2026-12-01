@@ -59,6 +59,13 @@ CREATE TABLE IF NOT EXISTS rules (
   active INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS timing_samples (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts REAL NOT NULL, clip_id INTEGER, channel TEXT,
+  start_target REAL NOT NULL,  -- total start offset you wanted (negative = earlier)
+  end_target REAL NOT NULL,    -- total end offset you wanted (positive = later)
+  adjusted INTEGER NOT NULL    -- 1 = you re-cut it, 0 = you published it as-is
+);
 CREATE TABLE IF NOT EXISTS ai_usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts REAL NOT NULL, clip_id INTEGER, step TEXT NOT NULL, model TEXT NOT NULL,

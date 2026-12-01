@@ -390,7 +390,29 @@ $("#clips").addEventListener("click", async (e) => {
 });
 
 // ---------------- rules + sources ----------------
+const shiftText = (v, which) => {
+  if (!v) return "no change";
+  if (which === "start") return v < 0 ? `${Math.abs(v)}s earlier` : `${v}s later`;
+  return v > 0 ? `${v}s later` : `${Math.abs(v)}s earlier`;
+};
+async function loadTiming() {
+  const t = await api("/api/timing-learning");
+  const row = (name, x) => `<tr><td>${esc(name)}</td><td>${shiftText(x.start, "start")}</td><td>${shiftText(x.end, "end")}</td>
+    <td class="muted">${x.adjusted} adjusted / ${x.samples} clips${x.source === "all" && name !== "All streamers" ? " (using all-streamer data)" : ""}</td></tr>`;
+  const need = t.min_adjusted - t.all.adjusted;
+  $("#timing-learning").innerHTML = (!t.enabled ? `<p class="err">Timing learning is off in Settings.</p>` : "")
+    + (t.all.source === "none" ? `<p class="muted">Not enough data yet: adjust ${need > 0 ? need : t.min_adjusted} more clip${need === 1 ? "" : "s"} to start learning.</p>` : "")
+    + `<table><tr><th></th><th>Start</th><th>End</th><th>Based on</th></tr>${row("All streamers", t.all)}`
+    + Object.entries(t.streamers).map(([c, x]) => row(c, x)).join("") + `</table>`;
+}
+$("#timing-reset").addEventListener("click", async () => {
+  if (!confirm("Forget everything learned from your timing adjustments?")) return;
+  await api("/api/timing-learning", { method: "DELETE" });
+  toast("Timing learning reset"); loadTiming();
+});
+
 async function loadRules() {
+  loadTiming().catch(() => {});
   const rules = await api("/api/rules");
   $("#rules").innerHTML = rules.map((r) => `<li class="${r.active ? "" : "off"}" data-id="${r.id}">
       <input type="checkbox" ${r.active ? "checked" : ""}/> <span class="t">${esc(r.text)}</span>
@@ -545,6 +567,7 @@ const SETTINGS_HELP = {
   post_spike_sec: ["Record after spike (sec)", "Captures the aftermath / reaction"],
   min_clip_sec: ["Min clip length (sec)", ""],
   lead_in_sec: ["Extra time before each cut (sec)", "Raise if clips start too late"],
+  learn_timing: ["Learn timing from my adjustments", "Shift new cuts by how you usually adjust them (see the Rules tab). No AI credits."],
   tail_sec: ["Extra time after each cut (sec)", "Raise if clips end too early (cutting off the reaction)"],
   max_clip_sec: ["Max clip length (sec)", ""],
   min_score: ["Min critic score to pass", "0-10"],

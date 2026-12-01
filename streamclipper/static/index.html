@@ -85,6 +85,14 @@
         <ul id="rules" class="rules"></ul>
       </div>
       <div class="card">
+        <h2>⏱ Timing learned from your adjustments</h2>
+        <p class="muted">Every time you use ✂ Adjust timing, StreamClipper notes how far you moved the start and end; clips you
+          schedule as-is count as "timing was right". New clips are shifted by your typical correction - per streamer once
+          there's enough data. No AI credits are used.</p>
+        <div id="timing-learning"></div>
+        <button id="timing-reset" class="ghost danger">Reset timing learning</button>
+      </div>
+      <div class="card">
         <h2>Source scoring</h2>
         <p class="muted">Which streamers are actually worth tracking, based on clip yield and views.</p>
         <table id="sources"></table>
