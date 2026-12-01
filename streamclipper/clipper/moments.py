@@ -162,6 +162,9 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
             f"Category: {trigger.get('category') or 'unknown'}   Stream title: {trigger.get('title') or 'unknown'}\n"
             f"Recording length: {duration:.1f}s. Chat exploded at t={spike_offset:.1f}s "
             f"({trigger.get('ratio', '?')}x normal rate).\n"
+            + (f"This recording is a Twitch clip viewers made, titled {trigger.get('clip_title')!r} with "
+               f"{trigger.get('views')} views - the moment is in it. Find the tightest version.\n"
+               if trigger.get("source") == "twitch_clip" else "") +
             f"Chat at the spike:\n" + "\n".join(trigger.get("chat", [])[-30:]) + "\n\n"
             f"Transcript:\n{transcript_text(tr, lo - 10, hi) or '(no speech detected / transcription unavailable)'}\n\n"
             f"Clip length must be between {cfg['min_clip_sec']} and {cfg['max_clip_sec']} seconds.")},

@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import db, learner, schedule, timing
+from . import db, learner, schedule, timing, twitch_clips
 from .config import ROOT, env, has_anthropic, has_twitch_api, has_youtube
 from .monitor import Monitor
 from .pipeline import Pipeline
@@ -44,10 +44,12 @@ async def lifespan(_app: FastAPI):
     monitor.start()
     learn_task = asyncio.create_task(learner.loop())
     queue_task = asyncio.create_task(pipeline.worker())
+    clips_task = asyncio.create_task(twitch_clips.loop(pipeline))
     db.log("streamclipper started")
     yield
     learn_task.cancel()
     queue_task.cancel()
+    clips_task.cancel()
     await monitor.stop()
 
 

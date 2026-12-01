@@ -67,6 +67,33 @@ class Pipeline:
         asyncio.create_task(run())
         return cid
 
+    async def from_twitch_clip(self, streamer: dict, tclip: dict, category: str | None) -> int:
+        """Download a popular Twitch clip and run it through the pipeline."""
+        from datetime import datetime
+
+        created = datetime.fromisoformat(tclip["created_at"].replace("Z", "+00:00")).timestamp()
+        info = {"ts": created, "source": "twitch_clip", "twitch_clip_id": tclip["id"], "clip_url": tclip.get("url"),
+                "clip_title": tclip.get("title"), "views": tclip.get("view_count"), "clipped_by": tclip.get("creator_name"),
+                "chat": [], "category": category, "ratio": None}
+        cid = self._new_clip(streamer, info)
+        db.update_clip(cid, stage="downloading the Twitch clip")
+        dest = CLIPS_DIR / str(cid) / "source.mp4"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        proc = await asyncio.create_subprocess_exec(
+            "streamlink", "--loglevel", "error", "--force", "-o", str(dest), tclip["url"], "best",
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        _out, err = await proc.communicate()
+        if proc.returncode != 0 or not dest.exists():
+            db.update_clip(cid, status="failed", stage=None,
+                           error=f"couldn't download the Twitch clip: {err.decode(errors='ignore')[-300:]}")
+            return cid
+        db.update_clip(cid, source_path=str(dest))
+        dur = moments.probe_duration(dest)
+        db.log(f"clip #{cid} from a Twitch clip with {tclip.get('view_count')} views: {tclip.get('title')!r}",
+               channel=streamer["channel"])
+        await self.process(cid, min(dur, 45.0))  # the whole Twitch clip (<=60s) falls inside the review window
+        return cid
+
     async def from_file(self, streamer: dict, path: Path) -> int:
         dur = moments.probe_duration(path)
         info = {"ts": time.time(), "manual": True, "upload": True, "chat": [], "category": None, "ratio": None}
@@ -148,7 +175,8 @@ class Pipeline:
         tr = moments.transcribe(src)
         db.update_clip(cid, transcript=tr)
 
-        if cfg["ai_quick_check"] and not force:
+        from_twitch = (clip.get("trigger") or {}).get("source") == "twitch_clip"
+        if cfg["ai_quick_check"] and not force and not from_twitch:  # viewers already vouched for Twitch clips
             db.update_clip(cid, stage="quick check")
             q = moments.quick_check(tr, clip["trigger"] or {}, streamer, spike_offset, clip_id=cid)
             if not q.worth_a_look:

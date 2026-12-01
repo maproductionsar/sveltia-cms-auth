@@ -298,6 +298,7 @@ async function loadClips() {
                  : `<div class="novideo">${esc(c.stage || c.status)}…</div>`}
       <h3>${esc(c.title || `Clip #${c.id}`)}</h3>
       <div class="small muted">#${c.id} · ${esc(c.channel)}${c.category ? " · " + esc(c.category) : ""} · ${when}${c.ai_cost ? ` · AI ${money(c.ai_cost)}` : ""}</div>
+      ${c.trigger?.source === "twitch_clip" ? `<div class="small"><span class="tag">🎬 Twitch clip · ${c.trigger.views ?? "?"} views</span> ${c.trigger.clip_url ? `<a href="${esc(c.trigger.clip_url)}" target="_blank" rel="noopener">original ↗</a>` : ""}</div>` : ""}
       <div class="small stamp">${c.made_at ? `🎬 Made ${stamp(c.made_at)}` : "🎬 Not made yet"} <span class="muted">· moment ${stamp(c.detected_at)}</span></div>
       <div style="margin:6px 0"><span class="status ${c.status}">${esc(c.status)}</span>
         ${c.stage ? `<span class="small muted"> ${esc(c.stage)}</span>` : ""}</div>
@@ -567,6 +568,9 @@ const SETTINGS_HELP = {
   post_spike_sec: ["Record after spike (sec)", "Captures the aftermath / reaction"],
   min_clip_sec: ["Min clip length (sec)", ""],
   lead_in_sec: ["Extra time before each cut (sec)", "Raise if clips start too late"],
+  twitch_clips_enabled: ["Use popular Twitch clips", "Also clip moments viewers clipped on Twitch (needs Twitch API keys). Only while the streamer is live."],
+  twitch_clip_min_views: ["Twitch clip minimum views", "Only clips with at least this many views count"],
+  twitch_clips_per_hour: ["Twitch clips per streamer per hour", "Cap on how many Twitch-clip moments get processed (each costs AI like a normal clip)"],
   learn_timing: ["Learn timing from my adjustments", "Shift new cuts by how you usually adjust them (see the Rules tab). No AI credits."],
   tail_sec: ["Extra time after each cut (sec)", "Raise if clips end too early (cutting off the reaction)"],
   max_clip_sec: ["Max clip length (sec)", ""],
