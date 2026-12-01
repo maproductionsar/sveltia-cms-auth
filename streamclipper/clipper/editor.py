@@ -68,7 +68,16 @@ def caption_events(words: list[dict], start: float, end: float) -> list[tuple[fl
             t0 = max(0.0, w["s"] - start)
             t1 = max(t0 + 0.05, (g[i + 1]["s"] if i + 1 < len(g) else w["e"] + 0.15) - start)
             events.append((t0, t1, [(x["w"].upper(), YELLOW if j == i else WHITE) for j, x in enumerate(g)]))
-    return events
+    # Only one caption on screen at a time: Whisper's word times often overlap slightly, so end each
+    # caption the moment the next one starts (otherwise two lines get drawn on top of each other).
+    events.sort(key=lambda e: e[0])
+    fixed = []
+    for k, (t0, t1, runs) in enumerate(events):
+        if k + 1 < len(events):
+            t1 = min(t1, events[k + 1][0])
+        if t1 - t0 >= 0.02:
+            fixed.append((t0, t1, runs))
+    return fixed
 
 
 def _draw_line(draw, runs: list[tuple[str, tuple]], y: int, size: int, stroke: int) -> None:
@@ -106,12 +115,13 @@ def write_caption_track(folder: Path, words: list[dict], start: float, end: floa
         mid = (a + b) / 2
         img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
-        for t0, t1, runs, kind in events:
-            if t0 <= mid < t1:
-                if kind == "hook":
-                    _draw_line(draw, runs, 160, 72, 6)
-                else:
-                    _draw_line(draw, runs, caption_y, 86, 7)
+        active = [e for e in events if e[0] <= mid < e[1]]
+        for t0, t1, runs, kind in active:
+            if kind == "hook":
+                _draw_line(draw, runs, 160, 72, 6)
+        caps = [e for e in active if e[3] == "cap"]
+        if caps:  # belt and braces: never more than one caption line
+            _draw_line(draw, max(caps, key=lambda e: e[0])[2], caption_y, 86, 7)
         name = f"c{frame:04d}.png"
         img.save(capdir / name, optimize=False, compress_level=1)
         lines += [f"file 'captions/{name}'", f"duration {b - a:.3f}"]
