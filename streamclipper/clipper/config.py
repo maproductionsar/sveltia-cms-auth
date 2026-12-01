@@ -63,7 +63,7 @@ DEFAULT_SETTINGS = {
     "min_clip_sec": 7,
     "max_clip_sec": 30,
     "min_score": 7.0,  # virality critic score (0-10) required to publish
-    "max_attempts": 3,
+    "max_attempts": 2,  # edit + at most one re-cut; use "Force through" for clips you like anyway
     "auto_publish": False,  # False = clips wait in "Ready" for your approval on the dashboard
     "schedule_gap_min": 90,  # spacing between scheduled uploads
     "global_categories": "",  # comma list; empty = any game/category
@@ -72,4 +72,7 @@ DEFAULT_SETTINGS = {
     "pause_mode": "running",  # running | editing (queue edits, keep recording) | all (stop everything)
     "work_hours": "",  # when editing may run, e.g. "23:00-09:00, 12:00-13:00"; blank = any time
     "low_priority": True,  # edit at idle CPU priority so your own apps come first
+    "ai_quick_check": True,  # cheap text-only check before the full frames call; drops spikes with nothing in them
+    "moment_frames": 6,  # frames the moment finder looks at
+    "critic_frames": 5,  # frames the critic looks at
 }

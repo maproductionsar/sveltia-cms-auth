@@ -69,7 +69,7 @@ async def tick() -> None:
                 "actionable rules for the editor. Only propose rules the numbers clearly support.",
                 [{"type": "text", "text": f"Current rules:\n" + "\n".join(f"- {r}" for r in current)
                   + f"\n\nRecent clips (streamer | category | length | stats | hook | title):\n{table}"}],
-                Lessons, "high")
+                Lessons, "high", "learner")
             for r in lessons.rules:
                 if r not in current:
                     db.ex("INSERT INTO rules(text, source, active, created_at) VALUES(?, 'learned', 1, ?)", (r, now))

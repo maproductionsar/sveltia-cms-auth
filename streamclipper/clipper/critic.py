@@ -64,7 +64,8 @@ House rules learned from our own analytics:
 {rules}"""
 
 
-def score(path: Path, clip: dict, transcript: str, duration: float, streamer_name: str) -> Critique:
+def score(path: Path, clip: dict, transcript: str, duration: float, streamer_name: str,
+          frames: int = 5) -> Critique:
     if not ai.available():
         ratio = float((clip.get("trigger") or {}).get("ratio") or 3)
         s = round(min(9.0, 5 + ratio / 3), 1)
@@ -73,7 +74,10 @@ def score(path: Path, clip: dict, transcript: str, duration: float, streamer_nam
         return Critique(hook=s, retention=s, shareability=s, cut_quality=7, overall=s,
                         summary="Heuristic score from chat spike strength (no ANTHROPIC_API_KEY).",
                         fixes=[], start_shift=0, end_shift=0, better_title="")
-    times = [0.0, 0.7, 1.5] + [duration * f for f in (0.35, 0.55, 0.75)] + [max(0.0, duration - 0.4)]
+    # the opening matters most (the hook), then spread the rest across the clip, ending near the end
+    head = [0.0, 0.8][:max(1, frames - 1)]
+    rest = max(1, frames - len(head))
+    times = head + [min(duration - 0.3, 1.5 + (duration - 1.8) * (i + 1) / rest) for i in range(rest)]
     rules = "\n".join(f"- {r}" for r in db.active_rules()) or "- (none yet)"
     content = [
         {"type": "text", "text": (
@@ -81,4 +85,5 @@ def score(path: Path, clip: dict, transcript: str, duration: float, streamer_nam
             f"Length: {duration:.1f}s. Transcript of the clip:\n{transcript or '(no speech)'}\n")},
         *ai.frames_content(path, times, width=360),
     ]
-    return ai.ask(SYSTEM.format(rules=rules), content, Critique, effort="medium")
+    return ai.ask(SYSTEM.format(rules=rules), content, Critique, effort="medium", step="critic",
+                  clip_id=clip.get("id"))

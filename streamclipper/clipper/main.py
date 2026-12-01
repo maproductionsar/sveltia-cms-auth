@@ -91,10 +91,31 @@ def status():
     counts = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) AS n FROM clips GROUP BY status")}
     cfg = db.get_settings()
     allowed, reason = schedule.editing_state(cfg)
-    return {"integrations": cfg_flags, "streamers": streamers, "counts": counts,
+    return {"integrations": cfg_flags, "streamers": streamers, "counts": counts, "spend": spend(),
             "pause": {"mode": cfg["pause_mode"], "editing_allowed": allowed, "reason": reason,
                       "work_hours": cfg["work_hours"], "queued": counts.get("queued", 0),
                       "editing_now": len(pipeline.active)}}
+
+
+def spend() -> dict:
+    """AI cost from recorded token usage (USD)."""
+    lt = time.localtime()
+    day0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    month0 = time.mktime((lt.tm_year, lt.tm_mon, 1, 0, 0, 0, 0, 0, -1))
+    today = db.one("SELECT COALESCE(SUM(cost),0) AS c, COUNT(*) AS n FROM ai_usage WHERE ts >= ?", (day0,))
+    month = db.one("SELECT COALESCE(SUM(cost),0) AS c FROM ai_usage WHERE ts >= ?", (month0,))
+    per_clip = db.one("SELECT AVG(c) AS c FROM (SELECT SUM(cost) AS c FROM ai_usage WHERE clip_id IS NOT NULL "
+                      "AND ts >= ? GROUP BY clip_id)", (time.time() - 7 * 86400,))
+    by_step = {r["step"]: round(r["c"] or 0, 4) for r in db.q(
+        "SELECT step, SUM(cost) AS c FROM ai_usage WHERE ts >= ? GROUP BY step", (month0,))}
+    return {"today": round(today["c"], 4), "calls_today": today["n"], "month": round(month["c"], 4),
+            "avg_per_clip_7d": round(per_clip["c"], 4) if per_clip and per_clip["c"] else None,
+            "by_step_month": by_step}
+
+
+@app.get("/api/spend")
+def get_spend():
+    return spend()
 
 
 # ---------------- streamers ----------------
@@ -225,12 +246,15 @@ async def upload(file: UploadFile, streamer_id: int = Form(...)):
 
 # ---------------- clips ----------------
 
+CLIP_COLS = "*, (SELECT SUM(cost) FROM ai_usage u WHERE u.clip_id = clips.id) AS ai_cost"
+
+
 @app.get("/api/clips")
 def list_clips(status: str | None = None, limit: int = 100):
     if status:
-        rows = db.q("SELECT * FROM clips WHERE status=? ORDER BY id DESC LIMIT ?", (status, limit))
+        rows = db.q(f"SELECT {CLIP_COLS} FROM clips WHERE status=? ORDER BY id DESC LIMIT ?", (status, limit))
     else:
-        rows = db.q("SELECT * FROM clips ORDER BY id DESC LIMIT ?", (limit,))
+        rows = db.q(f"SELECT {CLIP_COLS} FROM clips ORDER BY id DESC LIMIT ?", (limit,))
     out = []
     for r in rows:
         r = db.clip_row(r)

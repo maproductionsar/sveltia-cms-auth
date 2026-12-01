@@ -143,8 +143,16 @@ class Pipeline:
         tr = moments.transcribe(src)
         db.update_clip(cid, transcript=tr)
 
+        if cfg["ai_quick_check"] and not force:
+            db.update_clip(cid, stage="quick check")
+            q = moments.quick_check(tr, clip["trigger"] or {}, streamer, spike_offset, clip_id=cid)
+            if not q.worth_a_look:
+                db.update_clip(cid, status="rejected", stage=None, error=f"quick check: {q.reason}")
+                db.log(f"clip #{cid} skipped by the quick check: {q.reason}", channel=clip["channel"])
+                return
+
         db.update_clip(cid, stage="finding the moment")
-        m = moments.find_moment(src, tr, clip["trigger"] or {}, streamer, spike_offset, cfg)
+        m = moments.find_moment(src, tr, clip["trigger"] or {}, streamer, spike_offset, cfg, clip_id=cid)
         if not m.worth_clipping and force:
             db.log(f"clip #{cid}: Claude wasn't sold ({m.reason}) but you forced it through", channel=clip["channel"])
         elif not m.worth_clipping:
@@ -169,7 +177,7 @@ class Pipeline:
                 try:
                     c = critic.score(out, {**clip, "title": title, "hook": m.hook_text},
                                      moments.transcript_text(tr, start, end), end - start,
-                                     streamer.get("display_name") or streamer["channel"])
+                                     streamer.get("display_name") or streamer["channel"], int(cfg["critic_frames"]))
                     scores = c.model_dump()
                 except Exception as exc:  # noqa: BLE001
                     scores = None
@@ -188,7 +196,7 @@ class Pipeline:
             db.update_clip(cid, stage=f"virality critic (attempt {attempt})")
             text = moments.transcript_text(tr, start, end)
             c = critic.score(out, {**clip, "title": title, "hook": m.hook_text}, text, end - start,
-                             streamer.get("display_name") or streamer["channel"])
+                             streamer.get("display_name") or streamer["channel"], int(cfg["critic_frames"]))
             history.append({"attempt": attempt, "score": c.overall, "summary": c.summary, "fixes": c.fixes,
                             "quality_gate": issues})
             db.update_clip(cid, output_path=str(out), scores=c.model_dump(), fixes=history)

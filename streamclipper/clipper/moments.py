@@ -101,7 +101,34 @@ House rules learned from our own analytics (follow them):
 {rules}"""
 
 
-def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_offset: float, cfg: dict) -> Moment:
+class QuickCheck(BaseModel):
+    worth_a_look: bool = Field(description="True if something clip-worthy plausibly happened; when unsure, True")
+    reason: str = Field(description="One short sentence")
+
+
+QUICK_SYSTEM = """You triage chat spikes for a livestream-clips channel before an expensive video review. From the transcript and chat alone, decide whether something clip-worthy plausibly happened (a funny line, a fail, a clutch, a big reaction, a surprise). Say no only when it is clearly nothing: chat spamming emotes for a sub/raid/donation alert, a giveaway, a meme copypasta with nothing happening on stream, or dead air. When unsure, say yes."""
+
+
+def quick_check(tr: dict, trigger: dict, streamer: dict, spike_offset: float, clip_id: int | None = None) -> QuickCheck:
+    """Cheap text-only pass (no frames, low effort) to drop spikes with nothing in them."""
+    text = transcript_text(tr, max(0.0, spike_offset - 45), spike_offset + 20)
+    chat = trigger.get("chat", [])[-30:]
+    if not ai.available() or (not text and not chat):
+        return QuickCheck(worth_a_look=True, reason="nothing to judge from text alone")
+    content = [{"type": "text", "text": (
+        f"Streamer: {streamer.get('display_name') or streamer['channel']}. "
+        f"Category: {trigger.get('category') or 'unknown'}. Chat spiked at t={spike_offset:.1f}s "
+        f"({trigger.get('ratio', '?')}x normal).\nChat:\n" + "\n".join(chat)
+        + f"\n\nTranscript:\n{text or '(no speech)'}")}]
+    try:
+        return ai.ask(QUICK_SYSTEM, content, QuickCheck, effort="low", step="quick_check", clip_id=clip_id)
+    except Exception as exc:  # noqa: BLE001 - if the cheap check fails, fall through to the full review
+        db.log(f"quick check failed ({exc!r:.150}); doing the full review", "warn", streamer["channel"])
+        return QuickCheck(worth_a_look=True, reason="quick check failed")
+
+
+def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_offset: float, cfg: dict,
+                clip_id: int | None = None) -> Moment:
     duration = probe_duration(source)
     lo, hi = max(0.0, spike_offset - 45), min(duration, spike_offset + cfg["post_spike_sec"])
 
@@ -117,8 +144,9 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
     if not ai.available():
         return fallback("heuristic cut (no ANTHROPIC_API_KEY)")
 
-    step = max(3.0, (hi - lo) / 10)
-    times = [lo + i * step for i in range(int((hi - lo) / step) + 1)]
+    n = max(2, int(cfg.get("moment_frames", 6)))
+    last = max(lo, min(hi, duration - 0.3))  # a frame exactly at the end of the file comes back empty
+    times = [lo + (last - lo) * i / (n - 1) for i in range(n)]
     rules = "\n".join(f"- {r}" for r in db.active_rules()) or "- (none yet)"
     content = [
         {"type": "text", "text": (
@@ -132,7 +160,7 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
         *ai.frames_content(source, times),
     ]
     try:
-        m = ai.ask(SYSTEM.format(rules=rules), content, Moment)
+        m = ai.ask(SYSTEM.format(rules=rules), content, Moment, step="moment", clip_id=clip_id)
     except Exception as exc:  # noqa: BLE001
         db.log(f"moment finder failed ({exc!r}); using heuristic cut", "warn", streamer["channel"])
         return fallback("heuristic cut (Claude call failed)")

@@ -1,6 +1,7 @@
 """Shared Claude helpers + frame extraction."""
 
 import base64
+import time
 import subprocess
 from pathlib import Path
 from typing import TypeVar
@@ -47,8 +48,33 @@ def frames_content(video: Path, times: list[float], width: int = 640) -> list[di
     return blocks
 
 
-def ask(system: str, content: list[dict], schema: type[T], effort: str = "medium") -> T:
-    """One structured Claude call. Raises on refusal / unparsable output."""
+# USD per million tokens: (input, output). Cache reads bill at 10% of input, cache writes at 125%.
+PRICES = {
+    "claude-opus-5-5": (4.0, 20.0), "claude-opus-5": (5.0, 25.0), "claude-opus-4-8": (5.0, 25.0),
+    "claude-sonnet-5-5": (2.0, 10.0), "claude-sonnet-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50),
+    "claude-fable-5-2": (8.0, 40.0),
+}
+
+
+def _record_usage(step: str, clip_id: int | None, model: str, usage) -> None:
+    from . import db
+
+    inp = getattr(usage, "input_tokens", 0) or 0
+    out = getattr(usage, "output_tokens", 0) or 0  # includes thinking tokens
+    cr = getattr(usage, "cache_read_input_tokens", 0) or 0
+    cw = getattr(usage, "cache_creation_input_tokens", 0) or 0
+    price = PRICES.get(model)
+    cost = None
+    if price:
+        cost = (inp * price[0] + cr * price[0] * 0.1 + cw * price[0] * 1.25 + out * price[1]) / 1_000_000
+    db.ex("INSERT INTO ai_usage(ts, clip_id, step, model, input_tokens, output_tokens, cache_read_tokens, "
+          "cache_write_tokens, cost) VALUES(?,?,?,?,?,?,?,?,?)",
+          (time.time(), clip_id, step, model, inp, out, cr, cw, cost))
+
+
+def ask(system: str, content: list[dict], schema: type[T], effort: str = "medium",
+        step: str = "other", clip_id: int | None = None) -> T:
+    """One structured Claude call, with its token use and cost recorded. Raises on refusal / unparsable output."""
     response = client().messages.parse(
         model=CLAUDE_MODEL,
         max_tokens=16000,
@@ -57,6 +83,10 @@ def ask(system: str, content: list[dict], schema: type[T], effort: str = "medium
         messages=[{"role": "user", "content": content}],
         output_format=schema,
     )
+    try:
+        _record_usage(step, clip_id, CLAUDE_MODEL, response.usage)
+    except Exception:  # noqa: BLE001 - never fail a clip because bookkeeping failed
+        pass
     if response.stop_reason == "refusal":
         raise RuntimeError("Claude declined this request")
     if response.parsed_output is None:

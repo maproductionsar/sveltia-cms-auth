@@ -155,6 +155,16 @@ async function loadStatus() {
   $("#ready-badge").classList.toggle("hidden", !ready);
   renderStreamers();
   renderPause(st.pause);
+  renderSpend(st.spend);
+}
+
+const money = (v) => (v == null ? "-" : v < 1 ? `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}¢` : `$${v.toFixed(2)}`);
+function renderSpend(s) {
+  if (!s) return;
+  const el = $("#spend");
+  el.textContent = `AI today ${money(s.today)} · month ${money(s.month)}` + (s.avg_per_clip_7d != null ? ` · ~${money(s.avg_per_clip_7d)}/clip` : "");
+  const steps = Object.entries(s.by_step_month || {}).map(([k, v]) => `${k.replace("_", " ")}: ${money(v)}`).join("\n");
+  el.title = `This month by step:\n${steps || "no AI calls yet"}\n\nCalculated from the token counts Claude reports.`;
 }
 
 function renderPause(p) {
@@ -253,7 +263,7 @@ async function loadClips() {
       ${hasVideo ? `<video src="/api/clips/${c.id}/video?v=${c.updated_at}" controls preload="metadata" playsinline></video>`
                  : `<div class="novideo">${esc(c.stage || c.status)}…</div>`}
       <h3>${esc(c.title || `Clip #${c.id}`)}</h3>
-      <div class="small muted">#${c.id} · ${esc(c.channel)}${c.category ? " · " + esc(c.category) : ""} · ${when}</div>
+      <div class="small muted">#${c.id} · ${esc(c.channel)}${c.category ? " · " + esc(c.category) : ""} · ${when}${c.ai_cost ? ` · AI ${money(c.ai_cost)}` : ""}</div>
       <div style="margin:6px 0"><span class="status ${c.status}">${esc(c.status)}</span>
         ${c.stage ? `<span class="small muted"> ${esc(c.stage)}</span>` : ""}</div>
       ${sc.overall != null ? `<div class="scores"><span><b>${sc.overall}</b>/10</span><span>hook ${sc.hook}</span><span>retention ${sc.retention}</span><span>share ${sc.shareability}</span><span>cut ${sc.cut_quality}</span></div>
@@ -351,6 +361,9 @@ const SETTINGS_HELP = {
   pinned_comment: ["Comment to post", "Posted once the video is live (pin it in YouTube Studio)"],
   max_parallel_jobs: ["Parallel edit jobs", "Raise if you have a strong CPU/GPU"],
   work_hours: ["Editing hours", "When heavy editing may run, e.g. 23:00-09:00, 12:00-13:00. Blank = any time. Recording continues outside these hours."],
+  ai_quick_check: ["Quick AI check first", "A cheap text-only look (transcript + chat, no frames) before the full review; drops spikes with nothing in them. Force through skips it."],
+  moment_frames: ["Frames for the moment finder", "Fewer = cheaper; 6 is a good balance"],
+  critic_frames: ["Frames for the critic", "Fewer = cheaper; 5 is a good balance"],
   low_priority: ["Low CPU priority", "Edit at idle priority and leave half the cores free, so your games and apps come first"],
 };
 async function loadSettings() {

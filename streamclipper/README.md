@@ -86,6 +86,15 @@ Under **Settings**:
 
 Queued moments survive restarts, and edits cut off by a reboot are queued again. Each queued moment is a raw recording of about 50–150 MB until it's edited.
 
+## Keeping AI costs down
+
+The right side of the run bar shows AI spend: today, this month, and the average per clip. Hover it to see the split by step. Each clip card shows its own cost. Costs are calculated from the token counts Claude returns.
+
+- **Quick AI check first** (on by default): a text-only, low-effort look at the transcript and chat with no frames. It drops spikes with nothing in them (raid or sub alerts, emote spam) for a fraction of a cent before the full review. Force through skips it.
+- **Frames** for the moment finder (6) and the critic (5): fewer frames cost less.
+- **Max re-edit attempts** (2): one re-cut at most. Use Force through for clips you like anyway.
+- To get fewer spikes in the first place, raise **Spike multiplier** or lower a streamer's sensitivity.
+
 ## Limits to know about
 
 - Spike detection from chat is Twitch-only. Kick and YouTube channels can be recorded and clipped with **Clip now**.
