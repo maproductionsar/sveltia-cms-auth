@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import compilation, db, decisions, learner, schedule, timing, twitch_clips
+from . import compilation, db, decisions, discovery, learner, schedule, timing, twitch_clips
 from .config import ROOT, env, has_anthropic, has_twitch_api, has_youtube
 from .monitor import Monitor
 from .pipeline import Pipeline
@@ -45,11 +45,13 @@ async def lifespan(_app: FastAPI):
     learn_task = asyncio.create_task(learner.loop())
     queue_task = asyncio.create_task(pipeline.worker())
     clips_task = asyncio.create_task(twitch_clips.loop(pipeline))
+    discovery_task = asyncio.create_task(discovery.loop(monitor))
     db.log("streamclipper started")
     yield
     learn_task.cancel()
     queue_task.cancel()
     clips_task.cancel()
+    discovery_task.cancel()
     await monitor.stop()
 
 
@@ -587,6 +589,29 @@ def posting_times():
     s["tz_label"] = schedule.tz_label()
     s["enabled"] = bool(db.setting("smart_posting"))
     return s
+
+
+@app.get("/api/discovery")
+def get_discovery():
+    from .config import has_twitch_api
+
+    return {"enabled": bool(db.setting("discovery_enabled")), "twitch_api": has_twitch_api(),
+            "suggestions": discovery.suggestions()}
+
+
+@app.post("/api/discovery/scan")
+async def scan_discovery():
+    try:
+        n = await discovery.scan(monitor)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc))
+    return {"seen": n, "suggestions": discovery.suggestions()}
+
+
+@app.post("/api/discovery/{login}/dismiss")
+def dismiss_discovery(login: str):
+    db.ex("UPDATE discovered SET dismissed=1 WHERE login=?", (login.lower(),))
+    return {"ok": True}
 
 
 @app.get("/api/compilations")

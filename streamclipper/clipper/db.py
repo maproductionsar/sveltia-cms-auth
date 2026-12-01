@@ -60,6 +60,11 @@ CREATE TABLE IF NOT EXISTS rules (
   active INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS discovered (
+  login TEXT PRIMARY KEY, display_name TEXT, category TEXT,
+  last_viewers INTEGER, max_viewers INTEGER, avg_viewers REAL, times_seen INTEGER,
+  first_seen REAL, last_seen REAL, dismissed INTEGER NOT NULL DEFAULT 0, sample_title TEXT
+);
 CREATE TABLE IF NOT EXISTS title_tests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   clip_id INTEGER UNIQUE, youtube_id TEXT, old_title TEXT, new_title TEXT,

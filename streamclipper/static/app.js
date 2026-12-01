@@ -148,6 +148,34 @@ function renderStreamers() {
   if (cur) sel.value = cur;
 }
 
+async function loadDiscovery() {
+  const d = await api("/api/discovery");
+  const box = $("#discovery");
+  if (!d.twitch_api) { box.innerHTML = `<p class="muted small">Add your Twitch API keys to .env to get suggestions.</p>`; return; }
+  if (!d.enabled) { box.innerHTML = `<p class="muted small">Discovery is off in Settings.</p>`; return; }
+  box.innerHTML = d.suggestions.length ? `<div class="disc">${d.suggestions.map((s) => `<div class="disc-row" data-login="${esc(s.login)}">
+      <div><a href="https://twitch.tv/${esc(s.login)}" target="_blank" rel="noopener"><b>${esc(s.display_name)}</b></a>
+        ${s.rising ? `<span class="tag rising">🔥 rising</span>` : ""}
+        <div class="small muted">${esc(s.category || "")} · ~${Math.round(s.avg_viewers).toLocaleString()} viewers (peak ${s.max_viewers.toLocaleString()}) · seen ${s.times_seen}×</div>
+        <div class="small muted ell">${esc(s.sample_title || "")}</div></div>
+      <div class="actions"><button class="primary" data-dact="add">Add</button><button class="ghost" data-dact="dismiss">Dismiss</button></div>
+    </div>`).join("")}</div>` : `<p class="muted small">No suggestions yet - they appear after the first scan.</p>`;
+}
+$("#discovery").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-dact]"); if (!b) return;
+  const login = b.closest(".disc-row").dataset.login;
+  b.disabled = true;
+  try {
+    if (b.dataset.dact === "add") { await api("/api/streamers", { method: "POST", body: { channel: login } }); toast(`Now tracking ${login}`); loadStatus(); }
+    else await api(`/api/discovery/${encodeURIComponent(login)}/dismiss`, { method: "POST" });
+  } finally { loadDiscovery(); }
+});
+$("#disc-scan").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try { const r = await api("/api/discovery/scan", { method: "POST" }); toast(`Looked at ${r.seen} live streamers`); loadDiscovery(); }
+  finally { e.target.disabled = false; }
+});
+
 async function loadStatus() {
   const st = await api("/api/status");
   streamers = st.streamers;
@@ -647,6 +675,10 @@ const SETTINGS_HELP = {
   compilation_size: ["Clips in the compilation", "Top N clips of the week, counted down"],
   title_testing: ["Title testing", "If a Short is underperforming after a day, try its alternative title and keep whichever does better"],
   smart_posting: ["Smart posting times", "Schedule uploads into your best-performing hours (see the Schedule tab)"],
+  discovery_enabled: ["Streamer discovery", "Suggest new streamers to track (Streamers tab). Twitch API only, no AI credits."],
+  discovery_min_viewers: ["Discovery · minimum viewers", "Ignore streams smaller than this"],
+  discovery_max_viewers: ["Discovery · maximum viewers", "0 = no limit. Set e.g. 50000 to skip the giants other clip channels already cover"],
+  discovery_language: ["Discovery · language", "Two-letter code, e.g. en. Blank = any"],
   twitch_clips_enabled: ["Use popular Twitch clips", "Also clip moments viewers clipped on Twitch (needs Twitch API keys). Only while the streamer is live."],
   twitch_clip_min_views: ["Twitch clip minimum views", "Only clips with at least this many views count"],
   twitch_clips_per_hour: ["Twitch clips per streamer per hour", "Cap on how many Twitch-clip moments get processed (each costs AI like a normal clip)"],
@@ -700,6 +732,7 @@ function refresh() {
   if (tab === "rules") loadRules().catch(() => {});
   if (tab === "activity") loadEvents().catch(() => {});
   if (tab === "settings") loadSettings().catch(() => {});
+  if (tab === "streamers") loadDiscovery().catch(() => {});
   if (tab === "schedule") loadSchedule().catch(() => {});
 }
 refresh();

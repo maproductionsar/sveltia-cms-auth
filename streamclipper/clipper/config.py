@@ -78,6 +78,10 @@ DEFAULT_SETTINGS = {
     "compilation_day": "Sunday",
     "compilation_time": "6 PM",  # Eastern (or your Schedule time zone)
     "compilation_size": 10,  # how many clips in the countdown
+    "discovery_enabled": True,  # suggest new streamers to track (Twitch API, no AI credits)
+    "discovery_min_viewers": 1500,
+    "discovery_max_viewers": 0,  # 0 = no limit
+    "discovery_language": "en",  # blank = any language
     "twitch_clips_enabled": True,  # also clip moments viewers clipped on Twitch (needs Twitch API keys)
     "twitch_clip_min_views": 20,  # a Twitch clip needs this many views to count
     "twitch_clips_per_hour": 2,  # max Twitch-clip moments per streamer per hour (each costs like a normal clip)  # shift new cuts by how you usually adjust them (no AI credits)  # extra time kept after every cut (raise if clips end too early)
