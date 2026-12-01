@@ -133,6 +133,8 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .alerts { padding: 8px 20px; background: #2a1414; border-bottom: 1px solid #5c2323; display: grid; gap: 4px; }
 .alert { font-size: 14px; } .alert.warn { color: #fcd34d; } .alert.error { color: #fca5a5; }
 .alerts .small-btn { justify-self: start; }
+.star.on { color: #fbbf24; border-color: #fbbf24; }
+.status.draft { color: #fbbf24; }
 .spend { margin-left: auto; font-size: 13px; color: var(--muted); cursor: help; white-space: nowrap; }
 @media (max-width: 600px) { .pausebar { padding: 10px 12px; } .seg button { padding: 6px 8px; font-size: 13px; } }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; z-index: 20; }

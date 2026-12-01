@@ -30,7 +30,7 @@ def _ffmpeg(args: list[str], cwd: Path) -> None:
 
 def pick_clips(days: int = 7, n: int = 10) -> list[dict]:
     """Top clips of the last `days`: by views when published, otherwise by critic score."""
-    rows = db.q("""SELECT * FROM clips WHERE status IN ('ready','scheduled','published') AND detected_at > ?""",
+    rows = db.q("""SELECT * FROM clips WHERE status IN ('ready','draft','scheduled','published') AND detected_at > ?""",
                 (time.time() - days * 86400,))
     rows = [db.clip_row(r) for r in rows]
     usable = []

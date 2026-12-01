@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS clips (
   error TEXT,
   made_at REAL,                    -- when the reel (video) was rendered
   alt_title TEXT,                  -- alternative title for title testing
+  starred INTEGER NOT NULL DEFAULT 0,
   updated_at REAL
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -114,6 +115,8 @@ with _lock:
         _conn.execute("UPDATE clips SET made_at = updated_at WHERE output_path IS NOT NULL")
     if "alt_title" not in _cols:
         _conn.execute("ALTER TABLE clips ADD COLUMN alt_title TEXT")
+    if "starred" not in _cols:
+        _conn.execute("ALTER TABLE clips ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")
     _conn.commit()
 
 

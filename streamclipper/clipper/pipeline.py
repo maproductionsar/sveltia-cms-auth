@@ -290,7 +290,7 @@ class Pipeline:
             db.update_clip(cid, stage=None, error=f"upload failed: {exc}")
             db.log(f"clip #{cid} upload failed: {exc}", "error", clip["channel"])
             raise
-        db.update_clip(cid, status="scheduled" if publish_at else "published", stage=None, youtube_id=vid,
+        db.update_clip(cid, status="scheduled" if publish_at else "published", stage=None, error=None, youtube_id=vid,
                        publish_at=publish_at or time.time(), published_at=None if publish_at else time.time())
         when = time.strftime("%a %H:%M", time.localtime(publish_at)) if publish_at else "now"
         db.log(f"clip #{cid} uploaded to YouTube ({vid}), goes live {when}", channel=clip["channel"])

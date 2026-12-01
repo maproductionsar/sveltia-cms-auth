@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import compilation, db, decisions, discovery, health, learner, schedule, timing, twitch_clips
+from . import compilation, db, decisions, discovery, drafts, health, learner, schedule, timing, twitch_clips
 from .config import ROOT, env, has_anthropic, has_twitch_api, has_youtube
 from .monitor import Monitor
 from .pipeline import Pipeline
@@ -49,6 +49,7 @@ async def lifespan(_app: FastAPI):
     clips_task = asyncio.create_task(twitch_clips.loop(pipeline))
     discovery_task = asyncio.create_task(discovery.loop(monitor))
     health_task = asyncio.create_task(health.loop(monitor))
+    drafts_task = asyncio.create_task(drafts.loop(pipeline))
     db.log("streamclipper started")
     yield
     learn_task.cancel()
@@ -56,6 +57,7 @@ async def lifespan(_app: FastAPI):
     clips_task.cancel()
     discovery_task.cancel()
     health_task.cancel()
+    drafts_task.cancel()
     await monitor.stop()
 
 
@@ -377,17 +379,61 @@ def edit_clip(cid: int, body: dict):
 @app.post("/api/clips/{cid}/approve")
 async def approve(cid: int, now: bool = False):
     c = db.get_clip(cid)
-    if not c or c["status"] != "ready":
-        raise HTTPException(400, "only clips in Ready can be published")
+    if not c or c["status"] not in ("ready", "draft"):
+        raise HTTPException(400, "only clips in Ready or Drafts can be published")
     if not has_youtube():
         raise HTTPException(400, "YouTube is not configured - download the clip instead")
     try:
         await pipeline.publish(cid, now=now)
     except Exception as exc:  # noqa: BLE001
+        if drafts.is_limit_error(exc):  # YouTube's upload limit: park it in Drafts, it uploads when the limit lifts
+            drafts.block(str(exc))
+            db.update_clip(cid, status="draft", stage=None,
+                           error="YouTube upload limit reached - saved to Drafts, will upload automatically")
+            return {**db.get_clip(cid), "drafted": True}
         raise HTTPException(502, str(exc))
     timing.record_approval(c)  # published as-is = the timing was right
     decisions.record(c, "approve")
     return db.get_clip(cid)
+
+
+@app.post("/api/clips/{cid}/draft")
+def save_draft(cid: int):
+    c = db.get_clip(cid)
+    if not c or c["status"] != "ready" or not c.get("output_path"):
+        raise HTTPException(400, "only Ready clips with a video can be saved to Drafts")
+    db.update_clip(cid, status="draft", error=None)
+    return {"ok": True}
+
+
+@app.post("/api/clips/{cid}/undraft")
+def undraft(cid: int):
+    c = db.get_clip(cid)
+    if not c or c["status"] != "draft":
+        raise HTTPException(400, "that clip isn't a draft")
+    db.update_clip(cid, status="ready", error=None)
+    return {"ok": True}
+
+
+@app.post("/api/clips/{cid}/star")
+def star(cid: int, body: dict):
+    if not db.get_clip(cid):
+        raise HTTPException(404)
+    db.update_clip(cid, starred=int(bool(body.get("starred"))))
+    return {"ok": True}
+
+
+@app.get("/api/drafts")
+def get_drafts():
+    return drafts.state()
+
+
+@app.post("/api/drafts/upload-now")
+async def drafts_upload_now():
+    if not has_youtube():
+        raise HTTPException(400, "YouTube is not configured")
+    n = await drafts.tick(pipeline, force=True)
+    return {"uploaded": n, **drafts.state()}
 
 
 @app.post("/api/clips/{cid}/reject")
@@ -452,6 +498,8 @@ async def recut(cid: int, body: RecutIn):
     async def run() -> None:
         try:
             await asyncio.to_thread(pipeline.recut_sync, cid, round(start, 2), round(end, 2))
+            if prev_status == "draft":
+                db.update_clip(cid, status="draft")  # a re-cut draft stays in Drafts
         except Exception as exc:  # noqa: BLE001 - keep the previous version
             db.update_clip(cid, status=prev_status, stage=None, error=f"re-cut failed: {str(exc)[:500]}")
 

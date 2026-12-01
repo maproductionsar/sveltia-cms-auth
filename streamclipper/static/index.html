@@ -12,6 +12,7 @@
     <nav>
       <button data-tab="streamers" class="active">Streamers</button>
       <button data-tab="clips">Clips <span id="ready-badge" class="badge hidden"></span></button>
+      <button data-tab="drafts">Drafts <span id="drafts-badge" class="badge hidden"></span></button>
       <button data-tab="rules">Rules</button>
       <button data-tab="activity">Activity</button>
       <button data-tab="schedule">Schedule</button>
@@ -83,6 +84,18 @@
         <div id="comps"></div>
       </div>
       <div id="clips" class="grid clips"></div>
+    </section>
+
+    <!-- DRAFTS -->
+    <section id="tab-drafts" class="tab">
+      <div class="card">
+        <div class="sched-head"><h2>📝 Drafts</h2><button id="drafts-now" class="primary">Try uploading now</button></div>
+        <p class="muted small">Approved clips waiting for YouTube. They upload automatically in this order - ⭐ starred first,
+          then the highest score, then the oldest - into your posting slots. If YouTube's upload limit is hit, it waits and
+          tries again. Drafts are never deleted by storage cleanup.</p>
+        <div id="drafts-status" class="small"></div>
+      </div>
+      <div id="drafts" class="grid clips"></div>
     </section>
 
     <!-- RULES -->

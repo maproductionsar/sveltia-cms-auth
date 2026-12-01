@@ -186,6 +186,9 @@ async function loadStatus() {
   const ready = st.counts.ready || 0;
   $("#ready-badge").textContent = ready;
   $("#ready-badge").classList.toggle("hidden", !ready);
+  const nd = st.counts.draft || 0;
+  $("#drafts-badge").textContent = nd;
+  $("#drafts-badge").classList.toggle("hidden", !nd);
   renderStreamers();
   if (st.pause.timezone) { TZ = st.pause.timezone; TZL = st.pause.tz_label || TZL; }
   renderPause(st.pause);
@@ -283,7 +286,7 @@ $("#cam-save").addEventListener("click", async () => {
 });
 
 // ---------------- clips ----------------
-const FILTERS = ["", "ready", "queued", "processing", "scheduled", "published", "rejected", "failed"];
+const FILTERS = ["", "ready", "draft", "queued", "processing", "scheduled", "published", "rejected", "failed"];
 let clipFilter = "";
 $("#clip-filters").innerHTML = FILTERS.map((f) => `<button data-f="${f}" class="${f === clipFilter ? "active" : ""}">${f || "all"}</button>`).join("");
 $("#clip-filters").addEventListener("click", (e) => {
@@ -299,6 +302,49 @@ $("#upload-form").addEventListener("submit", async (e) => {
   e.target.reset();
   toast(`Processing as clip #${r.clip_id}`);
   loadClips();
+});
+
+let draftSig = "";
+async function loadDrafts() {
+  const d = await api("/api/drafts");
+  const st = $("#drafts-status");
+  st.innerHTML = !d.youtube ? `<span class="err">YouTube isn't connected - drafts can't upload.</span>`
+    : d.blocked_until ? `⏳ YouTube is refusing uploads right now (upload limit). Next automatic try at <b>${stamp(d.blocked_until)}</b>.`
+    : d.drafts.length ? (d.auto ? `✅ Uploading automatically as YouTube allows.` : `Automatic upload is off in Settings - use Try uploading now.`)
+    : `No drafts.`;
+  const sig = JSON.stringify(d.drafts.map((c) => [c.id, c.starred, c.updated_at]));
+  if (sig === draftSig) return;
+  draftSig = sig;
+  $("#drafts").innerHTML = d.drafts.length ? d.drafts.map((c, i) => `<div class="card clip" data-id="${c.id}">
+      <video src="/api/clips/${c.id}/video?v=${c.updated_at}" controls preload="metadata" playsinline></video>
+      <h3>${c.starred ? "⭐ " : ""}${esc(c.title || `Clip #${c.id}`)}</h3>
+      <div class="small muted">#${i + 1} in line · ${esc(c.channel)} · ${(c.scores && c.scores.overall != null) ? c.scores.overall + "/10" : "no score"}</div>
+      ${c.error ? `<div class="small muted">${esc(c.error)}</div>` : ""}
+      <div class="actions" style="margin-top:8px">
+        <button class="ghost star ${c.starred ? "on" : ""}" data-act="star">${c.starred ? "★ Starred" : "☆ Star"}</button>
+        <button class="primary" data-act="approve">Upload now</button>
+        <button class="ghost" data-act="undraft">Back to Ready</button>
+        <a href="/api/clips/${c.id}/video" download><button class="ghost">Download</button></a>
+      </div></div>`).join("")
+    : `<p class="muted">Nothing waiting. Use "Save to Drafts" on a Ready clip, or clips land here automatically when YouTube's upload limit is hit.</p>`;
+}
+$("#drafts").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const id = b.closest(".clip").dataset.id, act = b.dataset.act;
+  b.disabled = true;
+  try {
+    if (act === "star") await api(`/api/clips/${id}/star`, { method: "POST", body: { starred: !b.classList.contains("on") } });
+    if (act === "undraft") await api(`/api/clips/${id}/undraft`, { method: "POST" });
+    if (act === "approve") {
+      const r = await api(`/api/clips/${id}/approve`, { method: "POST" });
+      toast(r.drafted ? "Still blocked by YouTube's upload limit - it stays in Drafts" : "Uploaded");
+    }
+  } finally { b.disabled = false; draftSig = ""; loadDrafts(); loadStatus(); }
+});
+$("#drafts-now").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try { const r = await api("/api/drafts/upload-now", { method: "POST" }); toast(r.uploaded ? `Uploaded ${r.uploaded} draft(s)` : "YouTube isn't accepting uploads yet"); }
+  finally { e.target.disabled = false; draftSig = ""; loadDrafts(); }
 });
 
 let clipSig = "";
@@ -391,6 +437,9 @@ async function loadClips() {
       ${c.youtube_id ? `<div class="small"><a href="https://youtube.com/shorts/${c.youtube_id}" target="_blank" rel="noopener">YouTube ↗</a>
         ${c.views != null ? ` · ${c.views.toLocaleString()} views` : ""}${c.retention != null ? ` · ${c.retention}% viewed` : ""}</div>` : ""}
       <div class="actions" style="margin-top:8px">
+        ${["ready", "draft"].includes(c.status) ? `<button class="ghost star ${c.starred ? "on" : ""}" data-act="star" title="Star = upload first">${c.starred ? "★" : "☆"}</button>` : ""}
+        ${c.status === "ready" ? `<button data-act="draft">Save to Drafts</button>` : ""}
+        ${c.status === "draft" ? `<button class="primary" data-act="approve">Schedule</button><button class="ghost" data-act="undraft">Back to Ready</button>` : ""}
         ${c.status === "ready" ? `<button class="primary" data-act="approve">Schedule</button><button data-act="approve-now">Post now</button><button class="ghost" data-act="edit">Edit title</button><button class="ghost danger" data-act="reject">Reject</button>` : ""}
         ${hasVideo && !["scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="adjust">✂ Adjust timing</button>` : ""}
         ${hasVideo ? `<a href="/api/clips/${c.id}/video" download><button class="ghost">Download</button></a>` : ""}
@@ -454,8 +503,17 @@ $("#clips").addEventListener("click", async (e) => {
   if (act === "nudge" || act === "recut" || act === "reset") { await adjustAction(+id, b); return; }
   b.disabled = true;
   try {
-    if (act === "approve") await api(`/api/clips/${id}/approve`, { method: "POST" });
-    if (act === "approve-now") await api(`/api/clips/${id}/approve?now=true`, { method: "POST" });
+    if (act === "approve") {
+      const r = await api(`/api/clips/${id}/approve`, { method: "POST" });
+      if (r.drafted) toast("YouTube's upload limit is reached - saved to Drafts, it'll upload automatically");
+    }
+    if (act === "draft") { await api(`/api/clips/${id}/draft`, { method: "POST" }); toast("Saved to Drafts"); }
+    if (act === "undraft") await api(`/api/clips/${id}/undraft`, { method: "POST" });
+    if (act === "star") await api(`/api/clips/${id}/star`, { method: "POST", body: { starred: !b.classList.contains("on") } });
+    if (act === "approve-now") {
+      const r = await api(`/api/clips/${id}/approve?now=true`, { method: "POST" });
+      if (r.drafted) toast("YouTube's upload limit is reached - saved to Drafts, it'll upload automatically");
+    }
     if (act === "reject") await api(`/api/clips/${id}/reject`, { method: "POST" });
     if (act === "retry") await api(`/api/clips/${id}/retry`, { method: "POST" });
     if (act === "force") {
@@ -688,6 +746,8 @@ const SETTINGS_HELP = {
   compilation_time: ["Compilation time", "e.g. 6 PM (in your Schedule time zone)"],
   compilation_size: ["Clips in the compilation", "Top N clips of the week, counted down"],
   title_testing: ["Title testing", "If a Short is underperforming after a day, try its alternative title and keep whichever does better"],
+  auto_upload_drafts: ["Auto-upload Drafts", "Upload Drafts automatically (starred first) whenever YouTube accepts uploads"],
+  draft_retry_minutes: ["Drafts · retry every (minutes)", "While YouTube's upload limit is hit, wait this long between tries"],
   smart_posting: ["Smart posting times", "Schedule uploads into your best-performing hours (see the Schedule tab)"],
   keep_recordings_days: ["Storage · keep raw recordings (days)", "For finished clips. Keep at least 8 so the weekly compilation can use them"],
   keep_rejected_days: ["Storage · keep rejected/failed clips (days)", "Then all their files are deleted"],
@@ -765,6 +825,7 @@ function refresh() {
   if (tab === "activity") loadEvents().catch(() => {});
   if (tab === "settings") loadSettings().catch(() => {});
   if (tab === "streamers") loadDiscovery().catch(() => {});
+  if (tab === "drafts") loadDrafts().catch(() => {});
   if (tab === "schedule") loadSchedule().catch(() => {});
 }
 refresh();

@@ -103,6 +103,8 @@ DEFAULT_SETTINGS = {
     "auto_publish": False,  # False = clips wait in "Ready" for your approval on the dashboard
     "schedule_gap_min": 90,  # spacing between scheduled uploads
     "smart_posting": True,
+    "auto_upload_drafts": True,  # upload Drafts automatically (starred first) whenever YouTube accepts uploads
+    "draft_retry_minutes": 60,  # while YouTube refuses (upload limit), wait this long between tries
     "title_testing": True,  # swap an underperforming Short's title after a day, keep whichever does better  # schedule into the hours your clips do best (see the Schedule tab)
     "global_categories": "",  # comma list; empty = any game/category
     "pinned_comment": "Who did it best? 👇",
