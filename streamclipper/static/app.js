@@ -382,7 +382,8 @@ async function loadClips() {
       <div class="small stamp">${c.made_at ? `🎬 Made ${stamp(c.made_at)}` : "🎬 Not made yet"} <span class="muted">· moment ${stamp(c.detected_at)}</span></div>
       <div style="margin:6px 0"><span class="status ${c.status}">${esc(c.status)}</span>
         ${c.stage ? `<span class="small muted"> ${esc(c.stage)}</span>` : ""}</div>
-      ${sc.overall != null ? `<div class="scores"><span><b>${sc.overall}</b>/10</span><span>hook ${sc.hook}</span><span>retention ${sc.retention}</span><span>share ${sc.shareability}</span><span>cut ${sc.cut_quality}</span></div>
+      ${sc.predicted ? `<div class="scores"><span><b>${sc.overall}</b>/10 predicted</span><span>not edited</span></div>
+        <div class="small muted">${esc(sc.summary)}</div>` : sc.overall != null ? `<div class="scores"><span><b>${sc.overall}</b>/10</span><span>hook ${sc.hook}</span><span>retention ${sc.retention}</span><span>share ${sc.shareability}</span><span>cut ${sc.cut_quality}</span></div>
         <div class="small muted">${esc(sc.summary)}</div>` : ""}
       ${c.error ? `<div class="err">${esc(c.error)}</div>` : ""}
       ${c.fixes?.length ? `<details><summary>critic history (${c.fixes.length})</summary><div class="small">${c.fixes.map((f) =>
@@ -702,7 +703,8 @@ const SETTINGS_HELP = {
   learn_timing: ["Learn timing from my adjustments", "Shift new cuts by how you usually adjust them (see the Rules tab). No AI credits."],
   tail_sec: ["Extra time after each cut (sec)", "Raise if clips end too early (cutting off the reaction)"],
   max_clip_sec: ["Max clip length (sec)", ""],
-  min_score: ["Min critic score to pass", "0-10"],
+  min_score: ["Min critic score to pass", "0-10, judged on the finished clip"],
+  min_predicted_score: ["Only edit if predicted at least", "0-10. The AI predicts a score before editing; weaker moments are skipped (saves CPU + credits). 0 = edit everything. Force through still works."],
   max_attempts: ["Max re-edit attempts", ""],
   auto_publish: ["Auto-publish", "Off = you approve every clip from the Clips tab"],
   schedule_gap_min: ["Minutes between uploads", ""],

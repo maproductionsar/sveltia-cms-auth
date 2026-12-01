@@ -98,6 +98,7 @@ DEFAULT_SETTINGS = {
     "twitch_clip_min_views": 20,  # a Twitch clip needs this many views to count
     "twitch_clips_per_hour": 2,  # max Twitch-clip moments per streamer per hour (each costs like a normal clip)  # shift new cuts by how you usually adjust them (no AI credits)  # extra time kept after every cut (raise if clips end too early)
     "min_score": 7.0,  # virality critic score (0-10) required to publish
+    "min_predicted_score": 5.0,  # only edit moments the AI predicts at least this (0-10); 0 = edit everything
     "max_attempts": 2,  # edit + at most one re-cut; use "Force through" for clips you like anyway
     "auto_publish": False,  # False = clips wait in "Ready" for your approval on the dashboard
     "schedule_gap_min": 90,  # spacing between scheduled uploads

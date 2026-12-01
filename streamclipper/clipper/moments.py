@@ -66,6 +66,9 @@ def transcript_text(tr: dict, start: float = 0, end: float = 1e9) -> str:
 
 class Moment(BaseModel):
     worth_clipping: bool = Field(description="False if there is no real payoff (no reaction, nothing funny/surprising)")
+    predicted_score: float = Field(ge=0, le=10, description=(
+        "Honest 0-10 prediction of how well the finished Short would do, judged like a strict virality critic: "
+        "7+ = strong, 5 = average, under 5 = weak. Used to skip editing weak moments."))
     reason: str = Field(description="One sentence: what happens and why it works (or doesn't)")
     start: float = Field(description="Clip start in seconds from the start of the recording")
     end: float = Field(description="Clip end in seconds from the start of the recording")
@@ -145,7 +148,10 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
                               cfg["max_clip_sec"], duration)
         s, e = pad(s, e, cfg, duration)
         name = streamer.get("display_name") or streamer["channel"]
+        ratio = float(trigger.get("ratio") or 3)
+        guess = 7.0 if trigger.get("manual") or trigger.get("source") == "twitch_clip" else min(9.0, 4 + ratio / 2)
         return Moment(worth_clipping=True, reason=reason, start=s, end=e, punchline_at=max(s, spike_offset - 3),
+                      predicted_score=round(guess, 1),
                       title=f"{name} can't believe this 💀", alt_title=f"Nobody expected this from {name}",
                       hook_text="Wait for it...",
                       description=f"{name} live{(' playing ' + trigger['category']) if trigger.get('category') else ''}. "

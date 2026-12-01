@@ -193,6 +193,17 @@ class Pipeline:
                            start=m.start, end=m.end, title=m.title)
             db.log(f"clip #{cid} skipped: {m.reason}", channel=clip["channel"])
             return
+        floor = float(cfg["min_predicted_score"])
+        if not force and floor > 0 and m.predicted_score < floor:
+            # weak moment: skip the heavy part (editing + critic) - saves CPU time and AI credits
+            db.update_clip(cid, status="rejected", stage=None, start=m.start, end=m.end, title=m.title,
+                           alt_title=m.alt_title, hook=m.hook_text, description=m.description,
+                           scores={"overall": m.predicted_score, "predicted": True,
+                                   "summary": f"Predicted before editing: {m.reason}"},
+                           error=f"predicted {m.predicted_score:g}/10 - below your {floor:g} minimum, so it wasn't edited")
+            db.log(f"clip #{cid} not edited: predicted {m.predicted_score:g}/10 (minimum {floor:g})",
+                   channel=clip["channel"])
+            return
         start, end, title = m.start, m.end, m.title
         duration = moments.probe_duration(src)
         db.update_clip(cid, trigger={**(clip.get("trigger") or {}), "punch_at": m.punchline_at})
