@@ -62,6 +62,8 @@ DEFAULT_SETTINGS = {
     "post_spike_sec": 20,  # keep recording this long after the spike before cutting
     "min_clip_sec": 7,
     "max_clip_sec": 30,
+    "lead_in_sec": 0.5,  # extra time kept before every cut (raise if clips start too late)
+    "tail_sec": 1.0,  # extra time kept after every cut (raise if clips end too early)
     "min_score": 7.0,  # virality critic score (0-10) required to publish
     "max_attempts": 2,  # edit + at most one re-cut; use "Force through" for clips you like anyway
     "auto_publish": False,  # False = clips wait in "Ready" for your approval on the dashboard

@@ -162,6 +162,7 @@ class Pipeline:
             return
         start, end, title = m.start, m.end, m.title
         duration = moments.probe_duration(src)
+        db.update_clip(cid, trigger={**(clip.get("trigger") or {}), "punch_at": m.punchline_at})
         history = []
         for attempt in range(1, int(cfg["max_attempts"]) + 1):
             db.update_clip(cid, stage=f"editing (attempt {attempt})", start=start, end=end, title=title,
@@ -211,6 +212,22 @@ class Pipeline:
             title = c.better_title or title
         db.update_clip(cid, status="rejected", stage=None, error="below the score threshold after all attempts")
         db.log(f"clip #{cid} rejected by critic", channel=clip["channel"])
+
+    def recut_sync(self, cid: int, start: float, end: float) -> None:
+        """Re-render with new cut points you chose. Reuses the saved transcript: no AI calls, no credits."""
+        clip = db.get_clip(cid)
+        streamer = db.get_streamer(clip["streamer_id"]) or {"cam": None}
+        src = Path(clip["source_path"])
+        tr = clip.get("transcript") if isinstance(clip.get("transcript"), dict) else {"segments": [], "words": []}
+        punch = (clip.get("trigger") or {}).get("punch_at")
+        if punch is not None and not (start <= punch <= end):
+            punch = None
+        out = CLIPS_DIR / str(cid) / f"short_cut{int(time.time())}.mp4"
+        editor.render(src, out, start, end, streamer.get("cam"), tr.get("words", []), punch, clip.get("hook") or "")
+        issues = [i for i in critic.quality_gate(out, end - start) if "silence" not in i]
+        db.update_clip(cid, status="ready", stage=None, output_path=str(out), made_at=time.time(), start=start,
+                       end=end, error=("re-cut; quality gate: " + "; ".join(issues)) if issues else None)
+        db.log(f"clip #{cid} re-cut by you to {start:.1f}-{end:.1f}s ({end - start:.1f}s)", channel=clip["channel"])
 
     # ---------- publishing ----------
 

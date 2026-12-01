@@ -33,6 +33,9 @@ async def lifespan(_app: FastAPI):
     if missing:
         db.log("ffmpeg is missing features clips need: " + ", ".join(missing)
                + " - reinstall it with `brew reinstall ffmpeg`", "error")
+    # a re-cut cut off by a restart keeps its previous version (don't send it back through the AI pipeline)
+    db.ex("UPDATE clips SET status='ready', stage=NULL, error='re-cut was interrupted by a restart - try again' "
+          "WHERE status='processing' AND stage LIKE 're-cutting%' AND output_path IS NOT NULL")
     # edits cut off by a restart go back in the queue (their recording is on disk); captures can't resume
     db.ex("UPDATE clips SET status='queued', stage='re-queued after restart' "
           "WHERE status='processing' AND source_path IS NOT NULL")
@@ -336,6 +339,49 @@ async def retry(cid: int):
         offset = max(0.0, probe_duration(Path(c["source_path"])) - float(db.setting("post_spike_sec")))
     db.update_clip(cid, error=None, attempts=0, trigger={**trig, "force": False})
     await pipeline.process(cid, float(offset))
+    return {"ok": True}
+
+
+@app.get("/api/clips/{cid}/timing")
+def clip_timing(cid: int):
+    c = db.get_clip(cid)
+    if not c or not c.get("source_path") or not Path(c["source_path"]).exists():
+        raise HTTPException(404, "the original recording for this clip is gone")
+    from .moments import probe_duration
+
+    return {"start": c["start"], "end": c["end"], "source_duration": probe_duration(Path(c["source_path"]))}
+
+
+class RecutIn(BaseModel):
+    start: float
+    end: float
+
+
+@app.post("/api/clips/{cid}/recut")
+async def recut(cid: int, body: RecutIn):
+    c = db.get_clip(cid)
+    if not c or not c.get("source_path") or not Path(c["source_path"]).exists():
+        raise HTTPException(400, "the original recording for this clip is gone")
+    if c["status"] in ("processing", "recording", "queued"):
+        raise HTTPException(409, "this clip is busy - try again when it's finished")
+    if c["status"] in ("scheduled", "published"):
+        raise HTTPException(400, "this clip is already on YouTube; re-cutting it here won't change the upload")
+    from .moments import probe_duration
+
+    dur = probe_duration(Path(c["source_path"]))
+    start, end = max(0.0, body.start), min(dur, body.end)
+    if end - start < 2:
+        raise HTTPException(400, "a clip needs to be at least 2 seconds long")
+    prev_status = c["status"]
+    db.update_clip(cid, status="processing", stage="re-cutting with your timing", error=None)
+
+    async def run() -> None:
+        try:
+            await asyncio.to_thread(pipeline.recut_sync, cid, round(start, 2), round(end, 2))
+        except Exception as exc:  # noqa: BLE001 - keep the previous version
+            db.update_clip(cid, status=prev_status, stage=None, error=f"re-cut failed: {str(exc)[:500]}")
+
+    asyncio.create_task(run())
     return {"ok": True}
 
 

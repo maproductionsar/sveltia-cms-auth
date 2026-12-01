@@ -69,6 +69,7 @@ YouTube Analytics API, then authorise once (for example with the OAuth Playgroun
 - **Streamers**: add a channel name or URL. Set the **categories** to clip (`Just Chatting, Valorant, Grand Theft Auto V`…) or leave them blank for anything. Each streamer has a **sensitivity** slider, an on/off toggle, **Remove**, and **Clip now**, which clips the last minute on demand. **Set cam box** shows a live frame where you drag a box around the webcam, which turns on the cam-on-top layout.
 - **Clips**: preview every clip and see its scores, the critic's history and errors. **Schedule** puts it in the next free upload slot, **Post now** publishes right away, and you can also Reject, Retry or Download (for TikTok/IG). **Process a video file** runs the whole pipeline on a VOD you upload, which is handy for testing.
 - **Rules**: the house rules both AI steps follow. Learned rules show up here, and you can toggle or add your own. Source scoring shows which streamers earn their place.
+- **Timing**: if cuts start too late or end too early, raise **Extra time before/after each cut** in Settings (0.5 s and 1 s by default). To fix a single clip, use **✂ Adjust timing** on its card: nudge the start and end by ±0.5–2 s and re-render. Re-rendering reuses the saved transcript, so it uses no AI credits.
 - **Settings**: spike thresholds, keywords, clip length, minimum score, auto-publish (off by default, so you sign off on every clip), and upload spacing.
 - Drop `.mp3`/`.wav` sound effects into `assets/sfx/` and one gets mixed in at the punchline.
 

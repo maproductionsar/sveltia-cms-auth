@@ -75,6 +75,12 @@ class Moment(BaseModel):
     description: str = Field(description="1-2 sentence description, credit the streamer, add 3-5 relevant hashtags")
 
 
+def pad(start: float, end: float, cfg: dict, duration: float) -> tuple[float, float]:
+    """Add the lead-in / tail padding from Settings, within the recording."""
+    return (round(max(0.0, start - float(cfg.get("lead_in_sec", 0))), 2),
+            round(min(duration, end + float(cfg.get("tail_sec", 0))), 2))
+
+
 def snap_to_speech(start: float, end: float, tr: dict, min_len: float, max_len: float, duration: float) -> tuple[float, float]:
     """Make sure cuts never land mid-sentence."""
     for s in tr["segments"]:
@@ -135,6 +141,7 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
     def fallback(reason: str) -> Moment:
         s, e = snap_to_speech(max(0.0, spike_offset - 14), spike_offset + 1, tr, cfg["min_clip_sec"],
                               cfg["max_clip_sec"], duration)
+        s, e = pad(s, e, cfg, duration)
         name = streamer.get("display_name") or streamer["channel"]
         return Moment(worth_clipping=True, reason=reason, start=s, end=e, punchline_at=max(s, spike_offset - 3),
                       title=f"{name} can't believe this 💀", hook_text="Wait for it...",
@@ -165,5 +172,6 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
         db.log(f"moment finder failed ({exc!r}); using heuristic cut", "warn", streamer["channel"])
         return fallback("heuristic cut (Claude call failed)")
     m.start, m.end = snap_to_speech(m.start, m.end, tr, cfg["min_clip_sec"], cfg["max_clip_sec"], duration)
+    m.start, m.end = pad(m.start, m.end, cfg, duration)
     m.punchline_at = min(max(m.punchline_at, m.start), m.end)
     return m

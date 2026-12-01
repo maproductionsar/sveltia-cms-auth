@@ -279,7 +279,7 @@ async function loadClips() {
   if ($("#clip-score").value) qs.set("min_score", $("#clip-score").value);
   qs.set("sort", $("#clip-sort").value);
   const clips = await api(`/api/clips?${qs}`);
-  const sig = JSON.stringify(clips.map((c) => [c.id, c.status, c.stage, c.updated_at]));
+  const sig = JSON.stringify([clips.map((c) => [c.id, c.status, c.stage, c.updated_at]), adjust]);
   if (sig === clipSig) return;
   clipSig = sig;
   const grid = $("#clips");
@@ -310,17 +310,66 @@ async function loadClips() {
         ${c.views != null ? ` · ${c.views.toLocaleString()} views` : ""}${c.retention != null ? ` · ${c.retention}% viewed` : ""}</div>` : ""}
       <div class="actions" style="margin-top:8px">
         ${c.status === "ready" ? `<button class="primary" data-act="approve">Schedule</button><button data-act="approve-now">Post now</button><button class="ghost" data-act="edit">Edit title</button><button class="ghost danger" data-act="reject">Reject</button>` : ""}
+        ${hasVideo && !["scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="adjust">✂ Adjust timing</button>` : ""}
         ${hasVideo ? `<a href="/api/clips/${c.id}/video" download><button class="ghost">Download</button></a>` : ""}
         ${["failed", "rejected"].includes(c.status) ? `<button class="ghost" data-act="retry">Retry</button><button data-act="force" title="${hasVideo ? "Move to Ready anyway" : "Re-edit and skip the critic's veto"}">Force through</button>` : ""}
         <button class="ghost danger" data-act="delete">Delete</button>
-      </div></div>`;
+      </div>${adjustPanel(c.id)}</div>`;
   }).join("");
+}
+
+// ---- per-clip timing adjust (re-render only, no AI) ----
+const adjust = {}; // clipId -> {open, start, end, dur, orig: {start, end}, busy}
+const sec = (v) => `${v.toFixed(1)}s`;
+function adjustPanel(id) {
+  const a = adjust[id];
+  if (!a || !a.open) return "";
+  const btns = (which) => [-2, -1, -0.5, 0.5, 1, 2].map((d) =>
+    `<button class="ghost nb" data-act="nudge" data-which="${which}" data-d="${d}">${d > 0 ? "+" : "−"}${Math.abs(d)}s</button>`).join("");
+  const changed = a.start !== a.orig.start || a.end !== a.orig.end;
+  return `<div class="adjust">
+    <div class="adj-row"><b>Start</b><span class="adj-val">${sec(a.start)}</span><div class="nbs">${btns("start")}</div>
+      <span class="hint">− = start earlier</span></div>
+    <div class="adj-row"><b>End</b><span class="adj-val">${sec(a.end)}</span><div class="nbs">${btns("end")}</div>
+      <span class="hint">+ = end later</span></div>
+    <div class="adj-foot"><span class="muted small">Length ${sec(a.end - a.start)} · recording is ${sec(a.dur)}</span>
+      ${changed ? `<button class="ghost" data-act="reset">Undo</button>` : ""}
+      <button class="primary" data-act="recut" ${changed && !a.busy ? "" : "disabled"}>${a.busy ? "Re-rendering…" : "Re-render (no AI credits)"}</button></div>
+  </div>`;
+}
+async function toggleAdjust(id) {
+  if (adjust[id]?.open) { adjust[id].open = false; clipSig = ""; return loadClips(); }
+  const t = await api(`/api/clips/${id}/timing`);
+  adjust[id] = { open: true, start: t.start, end: t.end, dur: t.source_duration, orig: { start: t.start, end: t.end } };
+  clipSig = ""; loadClips();
+}
+async function adjustAction(id, b) {
+  const a = adjust[id];
+  if (!a) return;
+  if (b.dataset.act === "nudge") {
+    const d = +b.dataset.d;
+    if (b.dataset.which === "start") a.start = Math.min(Math.max(0, +(a.start + d).toFixed(2)), a.end - 2);
+    else a.end = Math.max(Math.min(a.dur, +(a.end + d).toFixed(2)), a.start + 2);
+  } else if (b.dataset.act === "reset") {
+    a.start = a.orig.start; a.end = a.orig.end;
+  } else if (b.dataset.act === "recut") {
+    a.busy = true; clipSig = ""; loadClips();
+    try {
+      await api(`/api/clips/${id}/recut`, { method: "POST", body: { start: a.start, end: a.end } });
+      toast("Re-rendering with your timing - the card updates when it's done");
+      delete adjust[id];
+    } catch { a.busy = false; }
+    clipSig = ""; return loadClips();
+  }
+  clipSig = ""; loadClips();
 }
 
 $("#clips").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
   const id = b.closest(".clip").dataset.id;
   const act = b.dataset.act;
+  if (act === "adjust") { await toggleAdjust(+id); return; }
+  if (act === "nudge" || act === "recut" || act === "reset") { await adjustAction(+id, b); return; }
   b.disabled = true;
   try {
     if (act === "approve") await api(`/api/clips/${id}/approve`, { method: "POST" });
@@ -495,6 +544,8 @@ const SETTINGS_HELP = {
   buffer_minutes: ["Rolling buffer (minutes)", "How much of each live stream is kept on disk"],
   post_spike_sec: ["Record after spike (sec)", "Captures the aftermath / reaction"],
   min_clip_sec: ["Min clip length (sec)", ""],
+  lead_in_sec: ["Extra time before each cut (sec)", "Raise if clips start too late"],
+  tail_sec: ["Extra time after each cut (sec)", "Raise if clips end too early (cutting off the reaction)"],
   max_clip_sec: ["Max clip length (sec)", ""],
   min_score: ["Min critic score to pass", "0-10"],
   max_attempts: ["Max re-edit attempts", ""],

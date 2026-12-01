@@ -106,6 +106,15 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .range .del { margin-left: auto; }
 .chip { padding: 5px 10px; font-size: 12px; border-radius: 99px; }
 .sched-saved { text-align: right; min-height: 18px; }
+.adjust { margin-top: 10px; padding: 10px; border-radius: 10px; background: var(--panel2); display: grid; gap: 8px; }
+.adj-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.adj-row b { width: 38px; }
+.adj-val { font-variant-numeric: tabular-nums; min-width: 52px; font-weight: 600; }
+.nbs { display: flex; flex-wrap: wrap; gap: 4px; }
+.nb { padding: 4px 7px; font-size: 12px; }
+.hint { font-size: 11px; color: var(--muted); width: 100%; padding-left: 44px; }
+.adj-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.adj-foot .muted { margin-right: auto; }
 .spend { margin-left: auto; font-size: 13px; color: var(--muted); cursor: help; white-space: nowrap; }
 @media (max-width: 600px) { .pausebar { padding: 10px 12px; } .seg button { padding: 6px 8px; font-size: 13px; } }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; z-index: 20; }
