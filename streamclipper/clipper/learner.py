@@ -6,7 +6,7 @@ import time
 
 from pydantic import BaseModel, Field
 
-from . import ai, db, publisher
+from . import ai, db, decisions, publisher
 from .config import has_youtube
 from .notify import slack
 
@@ -84,6 +84,13 @@ async def tick(force: bool = False) -> None:
                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(newest),))
         except Exception as exc:  # noqa: BLE001
             db.log(f"learning step failed: {exc!r}", "warn")
+
+    # 3b) learn from your decisions (only when a batch of new ones has piled up)
+    if decisions.lessons_due(force):
+        try:
+            await asyncio.to_thread(decisions.learn, force)
+        except Exception as exc:  # noqa: BLE001
+            db.log(f"learning from your decisions failed: {exc!r:.200}", "warn")
 
     # 4) hourly report
     last_hour = db.one("""SELECT COUNT(*) AS spikes,

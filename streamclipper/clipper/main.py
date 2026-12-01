@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import db, learner, schedule, timing, twitch_clips
+from . import db, decisions, learner, schedule, timing, twitch_clips
 from .config import ROOT, env, has_anthropic, has_twitch_api, has_youtube
 from .monitor import Monitor
 from .pipeline import Pipeline
@@ -304,6 +304,9 @@ def clip_video(cid: int):
 @app.patch("/api/clips/{cid}")
 def edit_clip(cid: int, body: dict):
     allowed = {k: v for k, v in body.items() if k in ("title", "description")}
+    before = db.get_clip(cid)
+    if before and "title" in allowed and (allowed["title"] or "").strip() and allowed["title"] != before.get("title"):
+        decisions.record(before, "retitle", {"old": before.get("title"), "new": allowed["title"]})
     db.update_clip(cid, **allowed)
     return db.get_clip(cid)
 
@@ -320,11 +323,15 @@ async def approve(cid: int, now: bool = False):
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, str(exc))
     timing.record_approval(c)  # published as-is = the timing was right
+    decisions.record(c, "approve")
     return db.get_clip(cid)
 
 
 @app.post("/api/clips/{cid}/reject")
 def reject(cid: int):
+    c = db.get_clip(cid)
+    if c and c["status"] != "rejected":
+        decisions.record(c, "reject")
     db.update_clip(cid, status="rejected", error="rejected by you")
     return {"ok": True}
 
@@ -397,6 +404,7 @@ async def force_through(cid: int):
         raise HTTPException(404)
     if c["status"] not in ("rejected", "failed"):
         raise HTTPException(400, "only rejected or failed clips can be forced through")
+    decisions.record(c, "force")
     if c.get("output_path") and Path(c["output_path"]).exists():
         db.update_clip(cid, status="ready", stage=None, error=None)
         db.log(f"clip #{cid} approved by you despite the critic", channel=c["channel"])
@@ -498,6 +506,11 @@ def reset_timing_learning():
     db.ex("DELETE FROM timing_samples")
     db.log("timing learning reset")
     return timing.overview()
+
+
+@app.get("/api/decisions")
+def decisions_summary():
+    return decisions.summary()
 
 
 @app.post("/api/learn-now")

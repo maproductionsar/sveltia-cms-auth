@@ -412,8 +412,23 @@ $("#timing-reset").addEventListener("click", async () => {
   toast("Timing learning reset"); loadTiming();
 });
 
+async function loadDecisions() {
+  const d = await api("/api/decisions");
+  const c = d.counts_30d;
+  $("#decisions").innerHTML = `<p class="small">Last 30 days: ${c.approve || 0} approved · ${c.reject || 0} rejected ·
+      ${c.force || 0} forced through · ${c.retitle || 0} retitled. <span class="muted">${d.waiting} new decision${d.waiting === 1 ? "" : "s"}
+      waiting (rules are drawn every ${d.batch}).</span></p>`
+    + (d.suggestion ? `<p class="suggest">💡 ${esc(d.suggestion.text)} <button class="ghost" id="apply-score" data-v="${d.suggestion.suggested}">Apply</button></p>` : "");
+}
+$("#decisions").addEventListener("click", async (e) => {
+  if (e.target.id !== "apply-score") return;
+  await api("/api/settings", { method: "PUT", body: { min_score: +e.target.dataset.v } });
+  toast(`Min critic score set to ${e.target.dataset.v}`); loadDecisions();
+});
+
 async function loadRules() {
   loadTiming().catch(() => {});
+  loadDecisions().catch(() => {});
   const rules = await api("/api/rules");
   $("#rules").innerHTML = rules.map((r) => `<li class="${r.active ? "" : "off"}" data-id="${r.id}">
       <input type="checkbox" ${r.active ? "checked" : ""}/> <span class="t">${esc(r.text)}</span>

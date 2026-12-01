@@ -59,6 +59,12 @@ CREATE TABLE IF NOT EXISTS rules (
   active INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS decisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts REAL NOT NULL, clip_id INTEGER, channel TEXT,
+  action TEXT NOT NULL,          -- approve | reject | force | retitle
+  score REAL, detail TEXT, used INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS twitch_clip_seen (
   clip_id TEXT PRIMARY KEY, channel TEXT, ts REAL NOT NULL, views INTEGER, outcome TEXT
 );

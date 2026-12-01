@@ -156,6 +156,11 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
     last = max(lo, min(hi, duration - 0.3))  # a frame exactly at the end of the file comes back empty
     times = [lo + (last - lo) * i / (n - 1) for i in range(n)]
     rules = "\n".join(f"- {r}" for r in db.active_rules()) or "- (none yet)"
+    from .decisions import title_examples
+
+    examples = title_examples()
+    if examples:
+        rules += "\n" + examples
     content = [
         {"type": "text", "text": (
             f"Streamer: {streamer.get('display_name') or streamer['channel']} ({streamer['platform']})\n"
