@@ -164,8 +164,10 @@ def build(days: int = 7, n: int | None = None) -> int:
                 + "\n\nStreamers featured (go follow them!):\n"
                 + "\n".join(f"- {s}: https://twitch.tv/{s}" for s in streamers)
                 + f"\n\nNew moments every day on {b['handle'] or 'this channel'}.\n#streamer #twitch #gaming")
+        from .safety import remove
+
         for p in work.glob("s*.mp4"):
-            p.unlink()
+            remove(p)
         db.ex("UPDATE compilations SET status='ready', path=?, title=?, description=?, duration=? WHERE id=?",
               (str(work / "compilation.mp4"), title, desc, t + 3.0, cid))
         db.log(f"weekly compilation #{cid} ready: {title}")
@@ -222,5 +224,7 @@ def publish(comp_id: int, now: bool = False) -> str:
 
 
 def delete(comp_id: int) -> None:
-    shutil.rmtree(COMP_DIR / str(comp_id), ignore_errors=True)
+    from .safety import remove
+
+    remove(COMP_DIR / str(int(comp_id)))
     db.ex("DELETE FROM compilations WHERE id=?", (comp_id,))

@@ -27,6 +27,10 @@ class Recorder:
         self.channel = channel
         self.platform = platform
         self.dir = BUFFER_DIR / channel
+        from .safety import is_deletable
+
+        if not is_deletable(self.dir):
+            raise ValueError(f"unsafe channel name for a recording folder: {channel!r}")
         self.dir.mkdir(parents=True, exist_ok=True)
         self.procs: list[subprocess.Popen] = []
         self.next_attempt = 0.0
@@ -88,12 +92,14 @@ class Recorder:
 
     def prune(self, keep_minutes: float) -> None:
         cutoff = time.time() - keep_minutes * 60 - SEGMENT_SEC
+        from .safety import remove
+
         for seg in self.dir.glob("*.ts"):
             try:
                 if _seg_start(seg) < cutoff:
-                    seg.unlink(missing_ok=True)
+                    remove(seg)
             except ValueError:
-                seg.unlink(missing_ok=True)
+                remove(seg)
 
     def segments(self) -> list[tuple[float, Path]]:
         out = []

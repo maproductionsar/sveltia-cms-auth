@@ -194,8 +194,10 @@ def write_caption_track(folder: Path, words: list[dict], start: float, end: floa
     cuts = sorted({0.0, total, *(e[0] for e in events), *(e[1] for e in events)})
     capdir = folder / "captions"
     capdir.mkdir(exist_ok=True)
+    from .safety import remove
+
     for old in capdir.glob("*.png"):
-        old.unlink()
+        remove(old)
     lines = ["ffconcat version 1.0"]
     frame = 0
     for ta, tb in zip(cuts, cuts[1:]):

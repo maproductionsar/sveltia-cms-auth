@@ -263,7 +263,11 @@ class Monitor:
                           and category_allowed(s, st.category))
                 if should:
                     if rec is None:
-                        rec = self.recorders[ch] = Recorder(ch, s["platform"])
+                        try:
+                            rec = self.recorders[ch] = Recorder(ch, s["platform"])
+                        except ValueError as exc:
+                            db.log(f"not recording: {exc}", "error", ch)
+                            continue
                     rec.check()
                     rec.start()
                 elif rec is not None and rec.running:

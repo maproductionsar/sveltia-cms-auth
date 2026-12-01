@@ -35,18 +35,9 @@ def _size(path: Path) -> int:
 
 
 def _rm(path: Path) -> int:
-    try:
-        if path.is_dir():
-            n = _size(path)
-            shutil.rmtree(path, ignore_errors=True)
-            return n
-        if path.exists():
-            n = path.stat().st_size
-            path.unlink()
-            return n
-    except OSError:
-        pass
-    return 0
+    from .safety import remove
+
+    return remove(path)  # refuses anything outside StreamClipper's clip/compilation/buffer folders
 
 
 def free_gb() -> float:
@@ -82,9 +73,10 @@ def cleanup() -> dict:
         counts["recordings"] += 1
 
     # everything of rejected / failed clips
-    for c in db.q("SELECT * FROM clips WHERE status IN ('rejected','failed') AND detected_at < ? "
-                  "AND (output_path IS NOT NULL OR source_path IS NOT NULL)",
+    for c in db.q("SELECT * FROM clips WHERE status IN ('rejected','failed') AND detected_at < ?",
                   (now - float(cfg["keep_rejected_days"]) * DAY,)):
+        if not (CLIPS_DIR / str(c["id"])).exists():
+            continue
         freed += _rm(CLIPS_DIR / str(c["id"]))
         db.update_clip(c["id"], source_path=None, output_path=None)
         counts["rejected"] += 1
@@ -114,7 +106,9 @@ def cleanup() -> dict:
     # published compilations
     for comp in db.q("SELECT * FROM compilations WHERE status='published' AND path IS NOT NULL AND publish_at < ?",
                      (now - 14 * DAY,)):
-        freed += _rm(Path(comp["path"]).parent)
+        from .compilation import COMP_DIR
+
+        freed += _rm(COMP_DIR / str(comp["id"]))  # by id, never "parent of whatever path is stored"
         db.ex("UPDATE compilations SET path=NULL WHERE id=?", (comp["id"],))
 
     # emergency: low disk

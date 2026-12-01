@@ -151,7 +151,8 @@ class StreamerIn(BaseModel):
 
 def _clean_channel(raw: str) -> str:
     ch = raw.strip().rstrip("/").split("/")[-1].lstrip("@#").lower()
-    if not ch or not all(c.isalnum() or c in "_-." for c in ch):
+    if not ch or not all(c.isalnum() or c in "_-." for c in ch) or not any(c.isalnum() for c in ch) \
+            or ch.startswith("."):
         raise HTTPException(400, "invalid channel name")
     return ch
 
@@ -493,7 +494,9 @@ def delete_clip(cid: int):
 
     from .config import CLIPS_DIR
 
-    shutil.rmtree(CLIPS_DIR / str(cid), ignore_errors=True)
+    from .safety import remove
+
+    remove(CLIPS_DIR / str(int(cid)))
     db.ex("DELETE FROM clips WHERE id=?", (cid,))
     return {"ok": True}
 
