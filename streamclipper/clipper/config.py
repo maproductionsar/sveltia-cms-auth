@@ -65,6 +65,15 @@ DEFAULT_SETTINGS = {
     "lead_in_sec": 0.5,  # extra time kept before every cut (raise if clips start too late)
     "tail_sec": 1.0,
     "learn_timing": True,
+    "channel_handle": "@StreamerGamingMoments",  # shown in the watermark and end card
+    "watermark": True,
+    "watermark_position": "top-right",  # top-left | top-right | bottom-left | bottom-right
+    "caption_color": "#FFFFFF",
+    "caption_highlight": "#FFF000",  # colour of the word being spoken
+    "end_card": True,
+    "end_card_text": "Follow for more",
+    "end_card_sec": 1.2,
+    "logo_file": "branding/e-sgm-yellow.png",  # relative to the app folder, or an uploaded logo; blank = no logo
     "twitch_clips_enabled": True,  # also clip moments viewers clipped on Twitch (needs Twitch API keys)
     "twitch_clip_min_views": 20,  # a Twitch clip needs this many views to count
     "twitch_clips_per_hour": 2,  # max Twitch-clip moments per streamer per hour (each costs like a normal clip)  # shift new cuts by how you usually adjust them (no AI credits)  # extra time kept after every cut (raise if clips end too early)

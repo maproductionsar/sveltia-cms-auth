@@ -583,6 +583,15 @@ const SETTINGS_HELP = {
   post_spike_sec: ["Record after spike (sec)", "Captures the aftermath / reaction"],
   min_clip_sec: ["Min clip length (sec)", ""],
   lead_in_sec: ["Extra time before each cut (sec)", "Raise if clips start too late"],
+  channel_handle: ["Branding · channel handle", "Shown in the watermark and end card"],
+  watermark: ["Branding · watermark", "Small logo + handle in the corner of every clip"],
+  watermark_position: ["Branding · watermark position", "top-left, top-right, bottom-left or bottom-right"],
+  caption_color: ["Branding · caption colour", "Hex colour, e.g. #FFFFFF"],
+  caption_highlight: ["Branding · highlighted word colour", "Hex colour, e.g. #FFF000"],
+  end_card: ["Branding · end card", "A short 'follow for more' card at the end of each clip"],
+  end_card_text: ["Branding · end card text", "Emoji may not show up - plain text works best"],
+  end_card_sec: ["Branding · end card length (sec)", "0.5 to 3"],
+  logo_file: ["Branding · logo file", "Path to a square logo (or upload one above). Blank = no logo"],
   twitch_clips_enabled: ["Use popular Twitch clips", "Also clip moments viewers clipped on Twitch (needs Twitch API keys). Only while the streamer is live."],
   twitch_clip_min_views: ["Twitch clip minimum views", "Only clips with at least this many views count"],
   twitch_clips_per_hour: ["Twitch clips per streamer per hour", "Cap on how many Twitch-clip moments get processed (each costs AI like a normal clip)"],
@@ -604,6 +613,7 @@ const SETTINGS_HELP = {
   low_priority: ["Low CPU priority", "Edit at idle priority and leave half the cores free, so your games and apps come first"],
 };
 async function loadSettings() {
+  $("#brand-preview").src = `/api/brand/preview?t=${Date.now()}`;
   const s = await api("/api/settings");
   const form = $("#settings-form");
   form.innerHTML = Object.entries(s).filter(([k]) => !["pause_mode", "pause_hours", "work_hours", "timezone"].includes(k)).map(([k, v]) => {
@@ -614,12 +624,18 @@ async function loadSettings() {
     return `<label class="${["spike_keywords", "work_hours", "pause_hours"].includes(k) ? "full" : ""}">${label}${input}<small>${help}</small></label>`;
   }).join("") + `<div class="full row end"><button class="primary">Save settings</button></div>`;
 }
+$("#logo-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await api("/api/brand/logo", { method: "POST", body: new FormData(e.target) });
+  e.target.reset(); toast("Logo updated"); loadSettings();
+});
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const body = {};
   for (const [k, v] of new FormData(e.target)) body[k] = v === "true" ? true : v === "false" ? false : v;
   await api("/api/settings", { method: "PUT", body });
   toast("Settings saved");
+  $("#brand-preview").src = `/api/brand/preview?t=${Date.now()}`;
 });
 
 // ---------------- polling ----------------

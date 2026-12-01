@@ -205,7 +205,7 @@ class Pipeline:
             timing.remember_cut(cid, start, end, offsets)
 
             db.update_clip(cid, stage=f"quality gate (attempt {attempt})")
-            issues = critic.quality_gate(out, end - start)
+            issues = critic.quality_gate(out, end - start + editor.end_card_seconds(), end - start)
             hard = [i for i in issues if "silence" not in i]
             if force:
                 # still score it so you can see the numbers, but don't let the score or the gate block it
@@ -258,7 +258,8 @@ class Pipeline:
             punch = None
         out = CLIPS_DIR / str(cid) / f"short_cut{int(time.time())}.mp4"
         editor.render(src, out, start, end, streamer.get("cam"), tr.get("words", []), punch, clip.get("hook") or "")
-        issues = [i for i in critic.quality_gate(out, end - start) if "silence" not in i]
+        issues = [i for i in critic.quality_gate(out, end - start + editor.end_card_seconds(), end - start)
+                  if "silence" not in i]
         db.update_clip(cid, status="ready", stage=None, output_path=str(out), made_at=time.time(), start=start,
                        end=end, error=("re-cut; quality gate: " + "; ".join(issues)) if issues else None)
         db.log(f"clip #{cid} re-cut by you to {start:.1f}-{end:.1f}s ({end - start:.1f}s)", channel=clip["channel"])

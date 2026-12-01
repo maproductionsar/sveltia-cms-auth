@@ -10,8 +10,8 @@
 import random
 from pathlib import Path
 
-from . import schedule
-from .config import SFX_DIR
+from . import db, schedule
+from .config import ROOT, SFX_DIR
 
 W, H = 1080, 1920
 CAM_H = 640
@@ -23,6 +23,89 @@ GAME_H = H - CAM_H
 # ffmpeg build (Homebrew's ffmpeg ships without libass, i.e. without the `subtitles` filter).
 
 YELLOW, WHITE, BLACK = (255, 240, 0, 255), (255, 255, 255, 255), (0, 0, 0, 255)
+
+
+def _hex(value: str, default: tuple) -> tuple:
+    v = str(value or "").strip().lstrip("#")
+    if len(v) == 3:
+        v = "".join(c * 2 for c in v)
+    try:
+        return (int(v[0:2], 16), int(v[2:4], 16), int(v[4:6], 16), 255)
+    except (ValueError, IndexError):
+        return default
+
+
+def brand() -> dict:
+    cfg = db.get_settings()
+    logo = None
+    if cfg["logo_file"]:
+        p = Path(cfg["logo_file"])
+        p = p if p.is_absolute() else ROOT / p
+        logo = p if p.exists() else None
+    return {"handle": cfg["channel_handle"].strip(), "watermark": bool(cfg["watermark"]),
+            "pos": cfg["watermark_position"], "text": _hex(cfg["caption_color"], WHITE),
+            "hi": _hex(cfg["caption_highlight"], YELLOW), "end_card": bool(cfg["end_card"]),
+            "end_text": cfg["end_card_text"].strip(), "end_sec": max(0.0, min(3.0, float(cfg["end_card_sec"]))),
+            "logo": logo}
+
+
+def end_card_seconds() -> float:
+    b = brand()
+    return b["end_sec"] if b["end_card"] else 0.0
+
+
+_logo_cache: dict = {}
+
+
+def _logo(path: Path, size: int):
+    from PIL import Image, ImageDraw
+
+    key = (str(path), size)
+    if key not in _logo_cache:
+        img = Image.open(path).convert("RGBA").resize((size, size))
+        mask = Image.new("L", (size, size), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+        img.putalpha(Image.composite(img.getchannel("A"), mask, mask))
+        _logo_cache[key] = img
+    return _logo_cache[key]
+
+
+def _draw_watermark(img, b: dict) -> None:
+    from PIL import ImageDraw
+
+    if not b["watermark"] or not (b["handle"] or b["logo"]):
+        return
+    draw = ImageDraw.Draw(img)
+    font = _font(36)
+    tw = draw.textlength(b["handle"], font=font) if b["handle"] else 0
+    ls = 64 if b["logo"] else 0
+    width = ls + (12 if ls and tw else 0) + tw
+    right = "right" in b["pos"]
+    bottom = "bottom" in b["pos"]
+    x = W - 40 - width if right else 40
+    y = H - 40 - ls - 20 if bottom else 50
+    if b["logo"]:
+        img.alpha_composite(_logo(b["logo"], ls), (int(x), int(y)))
+    if b["handle"]:
+        draw.text((x + ls + (12 if ls else 0), y + (ls or 44) / 2), b["handle"], font=font, anchor="lm",
+                  fill=(255, 255, 255, 215), stroke_width=3, stroke_fill=(0, 0, 0, 170))
+
+
+def _end_card(b: dict):
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 185))
+    draw = ImageDraw.Draw(img)
+    y = H // 2 - 220
+    if b["logo"]:
+        img.alpha_composite(_logo(b["logo"], 300), (W // 2 - 150, y - 150))
+        y += 230
+    if b["end_text"]:
+        _draw_line(draw, [(b["end_text"].upper(), b["hi"])], y, 84, 7)
+        y += 110
+    if b["handle"]:
+        _draw_line(draw, [(b["handle"], b["text"])], y, 56, 5)
+    return img
 FONT_CANDIDATES = [
     "/System/Library/Fonts/Supplemental/Arial Black.ttf",
     "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
@@ -95,27 +178,39 @@ def _draw_line(draw, runs: list[tuple[str, tuple]], y: int, size: int, stroke: i
 
 def write_caption_track(folder: Path, words: list[dict], start: float, end: float, hook: str,
                         caption_y: int) -> Path:
-    """Writes one transparent PNG per caption change plus an ffconcat list; returns the list file."""
+    """Writes one transparent PNG per caption change (plus watermark and end card) and an ffconcat list."""
     from PIL import Image, ImageDraw
 
+    b = brand()
     dur = end - start
-    events = [(t0, min(t1, dur), runs, "cap") for t0, t1, runs in caption_events(words, start, end) if t0 < dur]
+    ec = b["end_sec"] if b["end_card"] else 0.0
+    events = [(t0, min(t1, dur), [(t, b["hi"] if c == YELLOW else b["text"]) for t, c in runs], "cap")
+              for t0, t1, runs in caption_events(words, start, end) if t0 < dur]
     if hook:
-        events.append((0.0, min(2.2, dur), [(hook.upper(), YELLOW)], "hook"))
-    cuts = sorted({0.0, dur, *(e[0] for e in events), *(e[1] for e in events)})
+        events.append((0.0, min(2.2, dur), [(hook.upper(), b["hi"])], "hook"))
+    if ec:
+        events.append((dur, dur + ec, [], "end"))
+    total = dur + ec
+    cuts = sorted({0.0, total, *(e[0] for e in events), *(e[1] for e in events)})
     capdir = folder / "captions"
     capdir.mkdir(exist_ok=True)
     for old in capdir.glob("*.png"):
         old.unlink()
     lines = ["ffconcat version 1.0"]
     frame = 0
-    for a, b in zip(cuts, cuts[1:]):
-        if b - a < 0.01:
+    for ta, tb in zip(cuts, cuts[1:]):
+        if tb - ta < 0.01:
             continue
-        mid = (a + b) / 2
+        mid = (ta + tb) / 2
         img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
         active = [e for e in events if e[0] <= mid < e[1]]
+        if any(e[3] == "end" for e in active):
+            img = _end_card(b)
+            draw = ImageDraw.Draw(img)
+        else:
+            _draw_watermark(img, b)
+            draw = ImageDraw.Draw(img)
         for t0, t1, runs, kind in active:
             if kind == "hook":
                 _draw_line(draw, runs, 160, 72, 6)
@@ -124,11 +219,11 @@ def write_caption_track(folder: Path, words: list[dict], start: float, end: floa
             _draw_line(draw, max(caps, key=lambda e: e[0])[2], caption_y, 86, 7)
         name = f"c{frame:04d}.png"
         img.save(capdir / name, optimize=False, compress_level=1)
-        lines += [f"file 'captions/{name}'", f"duration {b - a:.3f}"]
+        lines += [f"file 'captions/{name}'", f"duration {tb - ta:.3f}"]
         frame += 1
     if frame == 0:
         Image.new("RGBA", (W, H), (0, 0, 0, 0)).save(capdir / "c0000.png")
-        lines += ["file 'captions/c0000.png'", f"duration {dur:.3f}"]
+        lines += ["file 'captions/c0000.png'", f"duration {total:.3f}"]
         frame = 1
     lines.append(lines[-2])  # concat demuxer needs the last file repeated to honour its duration
     track = folder / "captions.ffconcat"
@@ -137,6 +232,7 @@ def write_caption_track(folder: Path, words: list[dict], start: float, end: floa
 
 
 REQUIRED_FILTERS = ("overlay", "vstack", "boxblur", "eq", "crop", "scale", "split", "fps", "format", "setsar",
+                    "tpad", "apad", "null",
                     "loudnorm", "amix", "adelay", "aresample", "freezedetect", "blackdetect", "silencedetect")
 
 
@@ -184,7 +280,9 @@ def render(source: Path, out: Path, start: float, end: float, cam: dict | None, 
     # The caption track is referenced relative to the clip folder (ffmpeg runs there), so paths with
     # spaces/colons/quotes such as "/Volumes/T7 Blue/..." never reach ffmpeg's filter parser.
     track = write_caption_track(out.parent, words, start, end, hook, caption_y)
-    video += ("[1:v]format=rgba[caps];[stk][caps]overlay=0:0:format=auto:eof_action=repeat,"
+    ec = end_card_seconds()
+    hold = f"[stk]tpad=stop_mode=clone:stop_duration={ec:.2f}[stk2];" if ec else "[stk]null[stk2];"
+    video += (hold + "[1:v]format=rgba[caps];[stk2][caps]overlay=0:0:format=auto:eof_action=repeat,"
               "fps=30,format=yuv420p[v]")
 
     inputs = ["-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(source),
@@ -194,13 +292,13 @@ def render(source: Path, out: Path, start: float, end: float, cam: dict | None, 
         inputs += ["-i", str(random.choice(sfx).resolve())]
         delay = int(max(0.0, p) * 1000)
         audio = (f"[0:a]aresample=48000[a0];[2:a]aresample=48000,volume=0.7,adelay={delay}|{delay}[a1];"
-                 f"[a0][a1]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5[aout]")
+                 f"[a0][a1]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5,apad=pad_dur={ec:.2f}[aout]")
     else:
-        audio = "[0:a]aresample=48000,loudnorm=I=-14:TP=-1.5[aout]"
+        audio = f"[0:a]aresample=48000,loudnorm=I=-14:TP=-1.5,apad=pad_dur={ec:.2f}[aout]"
 
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-fflags", "+genpts", *inputs,
            "-filter_complex", f"{video};{audio}", "-map", "[v]", "-map", "[aout]",
-           "-t", f"{dur:.2f}", "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-g", "60",
+           "-t", f"{dur + ec:.2f}", "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-g", "60",
            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", str(out)]
     r = schedule.run(cmd, capture_output=True, text=True, cwd=out.parent)
     if r.returncode != 0:

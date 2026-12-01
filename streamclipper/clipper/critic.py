@@ -10,8 +10,9 @@ from pydantic import BaseModel, Field
 from . import ai, db, schedule
 
 
-def quality_gate(path: Path, expected: float) -> list[str]:
-    """Returns a list of problems; empty list = pass."""
+def quality_gate(path: Path, expected: float, content: float | None = None) -> list[str]:
+    """Returns a list of problems; empty list = pass. `content` = seconds of real footage (excludes the end card,
+    which is a deliberate still frame and would otherwise count as a freeze)."""
     issues: list[str] = []
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration",
                         "-of", "json", str(path)], capture_output=True, text=True)
@@ -31,7 +32,8 @@ def quality_gate(path: Path, expected: float) -> list[str]:
     if abs(dur - expected) > 0.6:
         issues.append(f"duration {dur:.1f}s, expected {expected:.1f}s")
 
-    log = schedule.run(["ffmpeg", "-hide_banner", "-i", str(path), "-vf", "freezedetect=n=0.002:d=1.2,blackdetect=d=0.6",
+    limit = ["-t", f"{content:.2f}"] if content else []
+    log = schedule.run(["ffmpeg", "-hide_banner", *limit, "-i", str(path), "-vf", "freezedetect=n=0.002:d=1.2,blackdetect=d=0.6",
                           "-af", "silencedetect=noise=-45dB:d=3", "-f", "null", "-"],
                          capture_output=True, text=True).stderr
     if "freeze_start" in log:

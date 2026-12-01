@@ -242,6 +242,59 @@ def streamer_frame(sid: int):
     return Response(data, media_type="image/jpeg")
 
 
+@app.post("/api/brand/logo")
+async def upload_logo(file: UploadFile):
+    """Upload a square PNG/JPG logo for the watermark and end card."""
+    from PIL import Image
+
+    from .config import DATA_DIR
+
+    dest = DATA_DIR / "brand" / "logo.png"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    data = await file.read()
+    try:
+        import io
+
+        img = Image.open(io.BytesIO(data)).convert("RGBA")
+    except Exception:  # noqa: BLE001
+        raise HTTPException(400, "that file isn't an image")
+    side = min(img.size)
+    img = img.crop(((img.width - side) // 2, (img.height - side) // 2,
+                    (img.width + side) // 2, (img.height + side) // 2)).resize((600, 600))
+    img.save(dest)
+    from . import editor
+
+    editor._logo_cache.clear()
+    db.update_settings({"logo_file": str(dest)})
+    return {"logo_file": str(dest)}
+
+
+@app.get("/api/brand/preview")
+def brand_preview():
+    """A still showing the current captions, watermark and end card side by side."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    from . import editor
+
+    b = editor.brand()
+    frame = Image.new("RGBA", (editor.W, editor.H), (40, 44, 56, 255))
+    editor._draw_watermark(frame, b)
+    d = ImageDraw.Draw(frame)
+    editor._draw_line(d, [("THIS IS", b["text"]), ("HOW", b["hi"]), ("IT", b["text"])], int(editor.H * 0.72), 86, 7)
+    editor._draw_line(d, [("WAIT FOR IT", b["hi"])], 160, 72, 6)
+    end = Image.alpha_composite(Image.new("RGBA", (editor.W, editor.H), (40, 44, 56, 255)), editor._end_card(b))
+    sheet = Image.new("RGB", (editor.W * 2 + 40, editor.H), (14, 15, 19))
+    sheet.paste(frame.convert("RGB"), (0, 0))
+    if b["end_card"]:
+        sheet.paste(end.convert("RGB"), (editor.W + 40, 0))
+    sheet = sheet.resize((sheet.width // 3, sheet.height // 3))
+    buf = io.BytesIO()
+    sheet.save(buf, "PNG")
+    return Response(buf.getvalue(), media_type="image/png")
+
+
 @app.post("/api/upload")
 async def upload(file: UploadFile, streamer_id: int = Form(...)):
     """Run the pipeline on a video file (e.g. a VOD you downloaded) - handy for testing the editor."""
@@ -447,6 +500,9 @@ def get_settings():
 def put_settings(body: dict):
     if "pause_mode" in body and body["pause_mode"] not in schedule.PAUSE_MODES:
         raise HTTPException(400, f"pause_mode must be one of {', '.join(schedule.PAUSE_MODES)}")
+    if "watermark_position" in body and body["watermark_position"] not in (
+            "top-left", "top-right", "bottom-left", "bottom-right"):
+        raise HTTPException(400, "watermark position must be top-left, top-right, bottom-left or bottom-right")
     for key in ("work_hours", "pause_hours"):
         if key in body:
             schedule.parse_hours(body[key])  # raises ValueError -> 400 with a readable message

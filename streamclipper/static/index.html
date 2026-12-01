@@ -164,6 +164,15 @@
 
     <!-- SETTINGS -->
     <section id="tab-settings" class="tab">
+      <div class="card">
+        <h2>🎨 Branding</h2>
+        <p class="muted small">Watermark, caption colours and end card are set below (Branding fields). Preview of the current look:</p>
+        <img id="brand-preview" alt="Branding preview" class="brand-preview" />
+        <form id="logo-form" class="row">
+          <input type="file" name="file" accept="image/*" required />
+          <button class="ghost">Upload a different logo</button>
+        </form>
+      </div>
       <form id="settings-form" class="card settings"></form>
     </section>
   </main>
