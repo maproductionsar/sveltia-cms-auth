@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import compilation, db, decisions, discovery, learner, schedule, timing, twitch_clips
+from . import compilation, db, decisions, discovery, health, learner, schedule, timing, twitch_clips
 from .config import ROOT, env, has_anthropic, has_twitch_api, has_youtube
 from .monitor import Monitor
 from .pipeline import Pipeline
@@ -33,6 +33,8 @@ async def lifespan(_app: FastAPI):
     if missing:
         db.log("ffmpeg is missing features clips need: " + ", ".join(missing)
                + " - reinstall it with `brew reinstall ffmpeg`", "error")
+        health.startup_problems.append("ffmpeg is missing features clips need: " + ", ".join(missing)
+                                       + " - reinstall it with `brew reinstall ffmpeg`")
     # a re-cut cut off by a restart keeps its previous version (don't send it back through the AI pipeline)
     db.ex("UPDATE clips SET status='ready', stage=NULL, error='re-cut was interrupted by a restart - try again' "
           "WHERE status='processing' AND stage LIKE 're-cutting%' AND output_path IS NOT NULL")
@@ -46,12 +48,14 @@ async def lifespan(_app: FastAPI):
     queue_task = asyncio.create_task(pipeline.worker())
     clips_task = asyncio.create_task(twitch_clips.loop(pipeline))
     discovery_task = asyncio.create_task(discovery.loop(monitor))
+    health_task = asyncio.create_task(health.loop(monitor))
     db.log("streamclipper started")
     yield
     learn_task.cancel()
     queue_task.cancel()
     clips_task.cancel()
     discovery_task.cancel()
+    health_task.cancel()
     await monitor.stop()
 
 
@@ -99,6 +103,7 @@ def status():
     cfg = db.get_settings()
     allowed, reason = schedule.editing_state(cfg)
     return {"integrations": cfg_flags, "streamers": streamers, "counts": counts, "spend": spend(),
+            "alerts": health.active(),
             "pause": {"mode": cfg["pause_mode"], "editing_allowed": allowed, "reason": reason,
                       "work_hours": cfg["work_hours"], "pause_hours": cfg["pause_hours"],
                       "work_hours_label": schedule.fmt_hours(cfg["work_hours"], cfg),
@@ -626,6 +631,12 @@ async def run_cleanup():
     from . import storage
 
     return await asyncio.to_thread(storage.cleanup)
+
+
+@app.post("/api/health/check")
+async def health_check_now():
+    await health.check(monitor)
+    return health.active()
 
 
 @app.get("/api/compilations")

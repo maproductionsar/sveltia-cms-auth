@@ -103,8 +103,6 @@ async def tick(force: bool = False) -> None:
     if compilation.due():
         try:
             cid = await asyncio.to_thread(compilation.build)
-            from .notify import slack
-
             await slack(f":tv: Weekly Best-of compilation #{cid} is ready for review in StreamClipper.")
         except Exception as exc:  # noqa: BLE001
             db.log(f"weekly compilation not built: {exc}", "warn")

@@ -14,6 +14,10 @@ async def _get_token(client: httpx.AsyncClient) -> str:
         r = await client.post("https://id.twitch.tv/oauth2/token", params={
             "client_id": env("TWITCH_CLIENT_ID"), "client_secret": env("TWITCH_CLIENT_SECRET"),
             "grant_type": "client_credentials"})
+        if r.status_code in (400, 401, 403):
+            from . import health
+
+            health.failure("twitch", "Twitch rejected the API keys - check TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET")
         r.raise_for_status()
         _token = r.json()["access_token"]
     return _token
@@ -33,7 +37,13 @@ async def helix(path: str, params: list[tuple[str, str]] | dict) -> dict:
                 _token = None
                 continue
             r.raise_for_status()
+            from . import health
+
+            health.ok("twitch")
             return r.json()
+    from . import health
+
+    health.failure("twitch", "Twitch rejected the API keys - check TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET")
     raise RuntimeError("Twitch rejected the API token twice")
 
 

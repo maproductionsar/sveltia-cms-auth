@@ -125,6 +125,9 @@ def build(days: int = 7, n: int | None = None) -> int:
     n = n or int(db.setting("compilation_size"))
     clips = pick_clips(days, n)
     if len(clips) < 3:
+        # don't retry every hour for the rest of the week
+        db.ex("INSERT INTO settings(key, value) VALUES('_comp_skip', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+              (schedule.now_local().strftime("%G-W%V"),))
         raise RuntimeError(f"only {len(clips)} usable clip(s) from the last {days} days - need at least 3")
     now = schedule.now_local()
     label = f"{(now - timedelta(days=days)).strftime('%b %-d')}–{now.strftime('%b %-d')}"
@@ -178,7 +181,11 @@ def due() -> bool:
     if not cfg["compilation_enabled"]:
         return False
     now = schedule.now_local(cfg)
-    if db.one("SELECT id FROM compilations WHERE week=? AND status != 'failed'", (now.strftime("%G-W%V"),)):
+    week = now.strftime("%G-W%V")
+    if db.one("SELECT id FROM compilations WHERE week=? AND status != 'failed'", (week,)):
+        return False
+    skip = db.one("SELECT value FROM settings WHERE key='_comp_skip'")
+    if skip and skip["value"] == week:
         return False
     day = DAYS.index(cfg["compilation_day"].strip().lower()) if cfg["compilation_day"].strip().lower() in DAYS else 6
     hour = parse_time(cfg["compilation_time"])

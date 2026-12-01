@@ -190,10 +190,23 @@ async function loadStatus() {
   if (st.pause.timezone) { TZ = st.pause.timezone; TZL = st.pause.tz_label || TZL; }
   renderPause(st.pause);
   lastPause = st.pause;
+  renderAlerts(st.alerts || []);
   if (tab === "schedule") renderSchedNow();
   renderSpend(st.spend);
 }
 
+function renderAlerts(alerts) {
+  const box = $("#alerts");
+  box.classList.toggle("hidden", !alerts.length);
+  box.innerHTML = alerts.map((a) => `<div class="alert ${a.level}">${a.level === "error" ? "⛔" : "⚠️"} ${esc(a.message)}
+    <span class="muted small">since ${stamp(a.first_seen)}</span></div>`).join("")
+    + (alerts.length ? `<button class="ghost small-btn" id="recheck">Check again</button>` : "");
+}
+$("#alerts").addEventListener("click", async (e) => {
+  if (e.target.id !== "recheck") return;
+  e.target.disabled = true;
+  renderAlerts(await api("/api/health/check", { method: "POST" }));
+});
 const money = (v) => (v == null ? "-" : v < 1 ? `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}¢` : `$${v.toFixed(2)}`);
 function renderSpend(s) {
   if (!s) return;

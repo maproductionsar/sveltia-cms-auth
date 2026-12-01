@@ -31,6 +31,14 @@ CLIPS_DIR = DATA_DIR / "clips"
 DB_PATH = DATA_DIR / "clipper.db"
 SFX_DIR = ROOT / "assets" / "sfx"
 
+if DATA_DIR.parts[:2] == ("/", "Volumes") and len(DATA_DIR.parts) > 2:
+    _volume = Path("/Volumes") / DATA_DIR.parts[2]
+    if not _volume.is_mount():
+        # The external drive isn't plugged in. Creating the folder now would put it on the internal disk
+        # (and record there), so stop; the Mac's login item retries every 30 seconds until the drive is back.
+        raise SystemExit(f"StreamClipper: the drive {_volume} isn't mounted - waiting for it. "
+                         "Plug it in and StreamClipper starts by itself.")
+
 for _d in (DATA_DIR, BUFFER_DIR, CLIPS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 

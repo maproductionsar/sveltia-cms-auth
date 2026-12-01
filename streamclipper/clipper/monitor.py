@@ -229,6 +229,9 @@ class Monitor:
                             continue
                         r.raise_for_status()
                         live = {d["user_login"].lower(): d for d in r.json()["data"]}
+                        from . import health
+
+                        health.ok("twitch")
                         for c in batch:
                             st = self.state(c)
                             d = live.get(c.lower())
@@ -242,6 +245,9 @@ class Monitor:
                                        + (f" - {st.category}" if st.live else ""), channel=c)
                 except Exception as exc:  # noqa: BLE001
                     db.log(f"live-status poll failed: {exc!r}", "warn")
+                    from . import health
+
+                    health.failure("twitch", f"live-status checks are failing ({str(exc)[:100]})")
                 await asyncio.sleep(60)
 
     # ---------- recorders ----------

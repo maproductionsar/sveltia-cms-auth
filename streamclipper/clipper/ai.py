@@ -75,14 +75,33 @@ def _record_usage(step: str, clip_id: int | None, model: str, usage) -> None:
 def ask(system: str, content: list[dict], schema: type[T], effort: str = "medium",
         step: str = "other", clip_id: int | None = None) -> T:
     """One structured Claude call, with its token use and cost recorded. Raises on refusal / unparsable output."""
-    response = client().messages.parse(
-        model=CLAUDE_MODEL,
-        max_tokens=16000,
-        system=system,
-        output_config={"effort": effort},
-        messages=[{"role": "user", "content": content}],
-        output_format=schema,
-    )
+    import anthropic
+
+    from . import health
+
+    try:
+        response = client().messages.parse(
+            model=CLAUDE_MODEL,
+            max_tokens=16000,
+            system=system,
+            output_config={"effort": effort},
+            messages=[{"role": "user", "content": content}],
+            output_format=schema,
+        )
+    except anthropic.AuthenticationError:
+        health.failure("claude", "the API key was rejected - check ANTHROPIC_API_KEY in .env")
+        raise
+    except anthropic.PermissionDeniedError:
+        health.failure("claude", "the API key isn't allowed to use this model")
+        raise
+    except anthropic.BadRequestError as exc:
+        if "credit" in str(exc).lower() or "billing" in str(exc).lower():
+            health.failure("claude", "out of API credits - add credits at console.anthropic.com")
+        raise
+    except anthropic.APIConnectionError:
+        health.failure("claude", "can't reach the Claude API (network)")
+        raise
+    health.ok("claude")
     try:
         _record_usage(step, clip_id, CLAUDE_MODEL, response.usage)
     except Exception:  # noqa: BLE001 - never fail a clip because bookkeeping failed

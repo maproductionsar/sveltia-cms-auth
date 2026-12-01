@@ -60,6 +60,9 @@ CREATE TABLE IF NOT EXISTS rules (
   active INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS alerts (
+  key TEXT PRIMARY KEY, level TEXT, message TEXT, first_seen REAL, last_seen REAL, active INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS discovered (
   login TEXT PRIMARY KEY, display_name TEXT, category TEXT,
   last_viewers INTEGER, max_viewers INTEGER, avg_viewers REAL, times_seen INTEGER,

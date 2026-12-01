@@ -28,6 +28,22 @@ dashboard (add/remove streamers, categories, cam box, approve)  ◀── qualit
 | learner + source-scoring | `clipper/learner.py` | Runs hourly. Pulls views and retention, ranks streamers, has Claude turn the data into new house rules and posts a Slack report. |
 | notifications | `clipper/notify.py` | Sends Slack webhook messages for new clips, uploads and the hourly status. |
 
+## Growth features
+
+| Feature | What it does | Costs AI credits? |
+|---|---|---|
+| **Twitch clips** | Every 5 min, while a streamer is live, popular Twitch clips viewers made (min views, per-hour cap) are downloaded and edited. They skip the quick check, and duplicates of chat-spike moments are skipped. | Yes, like a normal clip |
+| **Learns from your decisions** | Rejects, force-throughs, approvals and title rewrites are recorded. Your rewrites become title examples, and every 6 decisions they're turned into rules. Suggests a new minimum score if you keep overriding the critic. | One call per 6 decisions |
+| **Branding** | Corner watermark (logo + @handle), caption colours, and a "Follow for more" end card. Live preview and logo upload are in Settings. | No |
+| **Weekly Best-of** | Sunday 6 PM ET by default: a landscape countdown of the week's top clips with intro/outro, rank labels, timestamps and streamer credits. You approve it before upload. | No |
+| **Smart posting times** | Schedules uploads into your best hours, learned from your views, with 12/3/6/9 PM ET as the starting guess. | No |
+| **Title testing** | Each clip gets an alternative title. Underperforming Shorts get it after a day, and the better title is kept. | No (same call) |
+| **Streamer discovery** | Suggests live streamers in categories that work for you, ranked, with Add/Dismiss on the Streamers tab. | No |
+| **Storage cleanup** | Hourly removal of old recordings, rejected clips and superseded versions, plus emergency cleanup when disk is low. Clips waiting for you are never touched. | No |
+| **Health alerts** | Banner (and Slack) for an unplugged drive, low disk, chat down, failing recorder, Claude key or credit problems, YouTube sign-in expired, Twitch keys, or stuck or failing clips. Alerts clear once the problem is fixed. | No |
+
+If the external drive isn't plugged in at startup, StreamClipper waits for it instead of writing to the internal disk.
+
 ## Run it
 
 Requirements: Python 3.10+, ffmpeg, and a machine that stays on. A GPU helps Whisper but isn't required.
