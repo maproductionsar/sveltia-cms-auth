@@ -137,6 +137,7 @@ class Pipeline:
                                                            "cam": None, "display_name": None}
         cfg = db.get_settings()
         src = Path(clip["source_path"])
+        force = bool((clip.get("trigger") or {}).get("force"))  # you pressed "Force through"
 
         db.update_clip(cid, stage="transcribing")
         tr = moments.transcribe(src)
@@ -144,7 +145,9 @@ class Pipeline:
 
         db.update_clip(cid, stage="finding the moment")
         m = moments.find_moment(src, tr, clip["trigger"] or {}, streamer, spike_offset, cfg)
-        if not m.worth_clipping:
+        if not m.worth_clipping and force:
+            db.log(f"clip #{cid}: Claude wasn't sold ({m.reason}) but you forced it through", channel=clip["channel"])
+        elif not m.worth_clipping:
             db.update_clip(cid, status="rejected", stage=None, error=f"not clip-worthy: {m.reason}",
                            start=m.start, end=m.end, title=m.title)
             db.log(f"clip #{cid} skipped: {m.reason}", channel=clip["channel"])
@@ -161,6 +164,22 @@ class Pipeline:
             db.update_clip(cid, stage=f"quality gate (attempt {attempt})")
             issues = critic.quality_gate(out, end - start)
             hard = [i for i in issues if "silence" not in i]
+            if force:
+                # still score it so you can see the numbers, but don't let the score or the gate block it
+                try:
+                    c = critic.score(out, {**clip, "title": title, "hook": m.hook_text},
+                                     moments.transcript_text(tr, start, end), end - start,
+                                     streamer.get("display_name") or streamer["channel"])
+                    scores = c.model_dump()
+                except Exception as exc:  # noqa: BLE001
+                    scores = None
+                    db.log(f"clip #{cid}: critic failed ({exc!r}); forced through without a score", "warn")
+                history.append({"attempt": attempt, "forced": True, "score": scores and scores["overall"],
+                                "quality_gate": issues})
+                db.update_clip(cid, status="ready", stage=None, output_path=str(out), scores=scores,
+                               fixes=history, error=("forced through; quality gate: " + "; ".join(hard)) if hard else None)
+                db.log(f"clip #{cid} forced through to Ready", channel=clip["channel"])
+                return
             if hard:
                 history.append({"attempt": attempt, "quality_gate": issues})
                 db.update_clip(cid, fixes=history)

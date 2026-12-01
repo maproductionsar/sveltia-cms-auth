@@ -293,9 +293,34 @@ async def retry(cid: int):
     offset = trig.get("offset")
     if offset is None:
         offset = max(0.0, probe_duration(Path(c["source_path"])) - float(db.setting("post_spike_sec")))
-    db.update_clip(cid, error=None, attempts=0)
+    db.update_clip(cid, error=None, attempts=0, trigger={**trig, "force": False})
     await pipeline.process(cid, float(offset))
     return {"ok": True}
+
+
+@app.post("/api/clips/{cid}/force")
+async def force_through(cid: int):
+    """Push a rejected/failed clip to Ready, overriding the critic and the 'not clip-worthy' decision."""
+    c = db.get_clip(cid)
+    if not c:
+        raise HTTPException(404)
+    if c["status"] not in ("rejected", "failed"):
+        raise HTTPException(400, "only rejected or failed clips can be forced through")
+    if c.get("output_path") and Path(c["output_path"]).exists():
+        db.update_clip(cid, status="ready", stage=None, error=None)
+        db.log(f"clip #{cid} approved by you despite the critic", channel=c["channel"])
+        return {"ok": True, "rerendered": False}
+    if not c.get("source_path") or not Path(c["source_path"]).exists():
+        raise HTTPException(400, "no recording left for this clip to render from")
+    trig = c.get("trigger") or {}
+    offset = trig.get("offset")
+    if offset is None:
+        from .moments import probe_duration
+
+        offset = max(0.0, probe_duration(Path(c["source_path"])) - float(db.setting("post_spike_sec")))
+    db.update_clip(cid, error=None, attempts=0, trigger={**trig, "force": True})
+    await pipeline.process(cid, float(offset))
+    return {"ok": True, "rerendered": True}
 
 
 @app.delete("/api/clips/{cid}")

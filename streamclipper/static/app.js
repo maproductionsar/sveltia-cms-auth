@@ -266,7 +266,7 @@ async function loadClips() {
       <div class="actions" style="margin-top:8px">
         ${c.status === "ready" ? `<button class="primary" data-act="approve">Schedule</button><button data-act="approve-now">Post now</button><button class="ghost" data-act="edit">Edit title</button><button class="ghost danger" data-act="reject">Reject</button>` : ""}
         ${hasVideo ? `<a href="/api/clips/${c.id}/video" download><button class="ghost">Download</button></a>` : ""}
-        ${["failed", "rejected"].includes(c.status) ? `<button class="ghost" data-act="retry">Retry</button>` : ""}
+        ${["failed", "rejected"].includes(c.status) ? `<button class="ghost" data-act="retry">Retry</button><button data-act="force" title="${hasVideo ? "Move to Ready anyway" : "Re-edit and skip the critic's veto"}">Force through</button>` : ""}
         <button class="ghost danger" data-act="delete">Delete</button>
       </div></div>`;
   }).join("");
@@ -282,6 +282,10 @@ $("#clips").addEventListener("click", async (e) => {
     if (act === "approve-now") await api(`/api/clips/${id}/approve?now=true`, { method: "POST" });
     if (act === "reject") await api(`/api/clips/${id}/reject`, { method: "POST" });
     if (act === "retry") await api(`/api/clips/${id}/retry`, { method: "POST" });
+    if (act === "force") {
+      const r = await api(`/api/clips/${id}/force`, { method: "POST" });
+      toast(r.rerendered ? "Re-editing without the critic's veto…" : "Moved to Ready - schedule or post it when you like");
+    }
     if (act === "delete" && confirm("Delete this clip and its files?")) await api(`/api/clips/${id}`, { method: "DELETE" });
     if (act === "edit") {
       const c = await api(`/api/clips/${id}`);

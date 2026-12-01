@@ -44,15 +44,19 @@ def transcribe(path: Path) -> dict:
     except ImportError:
         db.log("faster-whisper not installed: skipping transcription (captions disabled)", "warn")
         return {"segments": [], "words": []}
-    if _whisper is None:
-        _whisper = WhisperModel(WHISPER_MODEL, device="auto", compute_type="auto",
-                                cpu_threads=schedule.whisper_threads())
-    segs, _info = _whisper.transcribe(load_audio(path), word_timestamps=True, vad_filter=True)
     segments, words = [], []
-    for seg in segs:
-        segments.append({"s": round(seg.start, 2), "e": round(seg.end, 2), "text": seg.text.strip()})
-        for w in seg.words or []:
-            words.append({"w": w.word.strip(), "s": round(w.start, 2), "e": round(w.end, 2)})
+    try:
+        if _whisper is None:
+            _whisper = WhisperModel(WHISPER_MODEL, device="auto", compute_type="auto",
+                                    cpu_threads=schedule.whisper_threads())
+        segs, _info = _whisper.transcribe(load_audio(path), word_timestamps=True, vad_filter=True)
+        for seg in segs:
+            segments.append({"s": round(seg.start, 2), "e": round(seg.end, 2), "text": seg.text.strip()})
+            for w in seg.words or []:
+                words.append({"w": w.word.strip(), "s": round(w.start, 2), "e": round(w.end, 2)})
+    except Exception as exc:  # noqa: BLE001 - e.g. model download blocked/offline: carry on without captions
+        db.log(f"transcription failed ({exc!r:.200}); continuing without captions", "warn")
+        return {"segments": [], "words": []}
     return {"segments": segments, "words": words}
 
 
