@@ -171,14 +171,20 @@ function renderPause(p) {
   document.querySelectorAll("#pausebar [data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === p.mode));
   const bar = $("#pausebar");
   bar.classList.toggle("paused", !p.editing_allowed && p.mode !== "all");
-  bar.classList.toggle("stopped", p.mode === "all");
+  bar.classList.toggle("stopped", p.mode === "all" || p.scheduled_pause);
   const parts = [p.reason];
   if (p.editing_now) parts.push(`editing ${p.editing_now} now`);
   if (p.queued) parts.push(`${p.queued} moment${p.queued === 1 ? "" : "s"} queued`);
-  if (p.work_hours && p.mode === "running") parts.push(`editing hours ${p.work_hours}`);
+  if (p.work_hours && p.mode === "running" && !p.scheduled_pause) parts.push(`editing hours ${p.work_hours}`);
+  if (p.pause_hours && !p.scheduled_pause) parts.push(`pauses ${p.pause_hours}`);
   $("#pause-reason").textContent = parts.join(" · ");
 }
 $("#pausebar").addEventListener("click", async (e) => {
+  if (e.target.closest("#pause-schedule")) {
+    document.querySelector('nav button[data-tab="settings"]').click();
+    setTimeout(() => { const f = document.querySelector('#settings-form [name="pause_hours"]'); f?.scrollIntoView({ block: "center" }); f?.focus(); }, 400);
+    return;
+  }
   const b = e.target.closest("[data-mode]"); if (!b) return;
   await api("/api/settings", { method: "PUT", body: { pause_mode: b.dataset.mode } });
   toast({ running: "Resumed", editing: "Editing paused - still recording moments", all: "Paused everything" }[b.dataset.mode]);
@@ -382,6 +388,7 @@ const SETTINGS_HELP = {
   global_categories: ["Default categories", "Used for streamers with no categories set; blank = anything"],
   pinned_comment: ["Comment to post", "Posted once the video is live (pin it in YouTube Studio)"],
   max_parallel_jobs: ["Parallel edit jobs", "Raise if you have a strong CPU/GPU"],
+  pause_hours: ["Pause everything during", "Times to stop watching, recording and editing completely, e.g. 09:00-17:00 or 01:00-07:00, 12:00-13:00. Blank = never. Moments during these times are missed."],
   work_hours: ["Editing hours", "When heavy editing may run, e.g. 23:00-09:00, 12:00-13:00. Blank = any time. Recording continues outside these hours."],
   ai_quick_check: ["Quick AI check first", "A cheap text-only look (transcript + chat, no frames) before the full review; drops spikes with nothing in them. Force through skips it."],
   moment_frames: ["Frames for the moment finder", "Fewer = cheaper; 6 is a good balance"],
@@ -396,7 +403,7 @@ async function loadSettings() {
     const input = typeof v === "boolean"
       ? `<select name="${k}"><option value="true" ${v ? "selected" : ""}>On</option><option value="false" ${!v ? "selected" : ""}>Off</option></select>`
       : `<input name="${k}" value="${esc(v)}" ${typeof v === "number" ? 'type="number" step="any"' : ""}/>`;
-    return `<label class="${["spike_keywords", "work_hours"].includes(k) ? "full" : ""}">${label}${input}<small>${help}</small></label>`;
+    return `<label class="${["spike_keywords", "work_hours", "pause_hours"].includes(k) ? "full" : ""}">${label}${input}<small>${help}</small></label>`;
   }).join("") + `<div class="full row end"><button class="primary">Save settings</button></div>`;
 }
 $("#settings-form").addEventListener("submit", async (e) => {

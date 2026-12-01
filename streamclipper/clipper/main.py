@@ -93,7 +93,8 @@ def status():
     allowed, reason = schedule.editing_state(cfg)
     return {"integrations": cfg_flags, "streamers": streamers, "counts": counts, "spend": spend(),
             "pause": {"mode": cfg["pause_mode"], "editing_allowed": allowed, "reason": reason,
-                      "work_hours": cfg["work_hours"], "queued": counts.get("queued", 0),
+                      "work_hours": cfg["work_hours"], "pause_hours": cfg["pause_hours"],
+                      "scheduled_pause": schedule.in_pause_hours(cfg), "queued": counts.get("queued", 0),
                       "editing_now": len(pipeline.active)}}
 
 
@@ -383,8 +384,9 @@ def get_settings():
 def put_settings(body: dict):
     if "pause_mode" in body and body["pause_mode"] not in schedule.PAUSE_MODES:
         raise HTTPException(400, f"pause_mode must be one of {', '.join(schedule.PAUSE_MODES)}")
-    if "work_hours" in body:
-        schedule.parse_hours(body["work_hours"])  # raises ValueError -> 400 with a readable message
+    for key in ("work_hours", "pause_hours"):
+        if key in body:
+            schedule.parse_hours(body[key])  # raises ValueError -> 400 with a readable message
     old = db.setting("pause_mode")
     out = db.update_settings(body)
     if out["pause_mode"] != old:

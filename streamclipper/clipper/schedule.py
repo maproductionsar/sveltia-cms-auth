@@ -34,10 +34,11 @@ def parse_hours(spec: str) -> list[tuple[int, int]]:
     return out
 
 
-def in_hours(spec: str, now: datetime | None = None) -> bool:
+def in_hours(spec: str, now: datetime | None = None, empty: bool = True) -> bool:
+    """Is `now` inside any of the ranges? `empty` is the answer when no ranges are set."""
     ranges = parse_hours(spec)
     if not ranges:
-        return True  # no schedule = any time
+        return empty
     now = now or datetime.now()
     m = now.hour * 60 + now.minute
     for start, end in ranges:
@@ -54,6 +55,8 @@ def editing_state(cfg: dict | None = None) -> tuple[bool, str]:
     mode = cfg["pause_mode"]
     if mode == "all":
         return False, "Paused - not watching, recording or editing"
+    if in_pause_hours(cfg):
+        return False, f"Scheduled pause ({cfg['pause_hours']}) - not watching, recording or editing"
     if mode == "editing":
         return False, "Editing paused - still recording moments for later"
     if not in_hours(cfg["work_hours"]):
@@ -61,8 +64,18 @@ def editing_state(cfg: dict | None = None) -> tuple[bool, str]:
     return True, "Running"
 
 
-def watching_allowed() -> bool:
-    return db.setting("pause_mode") != "all"
+def in_pause_hours(cfg: dict | None = None) -> bool:
+    cfg = cfg or db.get_settings()
+    try:
+        return in_hours(cfg.get("pause_hours", ""), empty=False)
+    except ValueError:
+        return False
+
+
+def watching_allowed(cfg: dict | None = None) -> bool:
+    """False while everything is paused, by the button or by the pause schedule."""
+    cfg = cfg or db.get_settings()
+    return cfg["pause_mode"] != "all" and not in_pause_hours(cfg)
 
 
 def _lower_priority() -> None:  # runs in the child process on Linux/macOS

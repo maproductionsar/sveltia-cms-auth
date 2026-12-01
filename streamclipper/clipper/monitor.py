@@ -161,7 +161,7 @@ class Monitor:
         while True:
             await asyncio.sleep(1)
             cfg = db.get_settings()
-            if cfg["pause_mode"] == "all":
+            if not schedule.watching_allowed(cfg):
                 continue
             now = time.time()
             window = float(cfg["spike_window_sec"])
