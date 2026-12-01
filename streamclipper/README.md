@@ -40,6 +40,15 @@ cp .env.example .env        # fill in what you have (see below)
 uvicorn clipper.main:app --host 127.0.0.1 --port 8000
 ```
 
+**On a Mac**, one script does all of this and also makes it start at login:
+
+```bash
+cd streamclipper
+./mac/install.sh                                   # or: ./mac/install.sh /Volumes/YourRAID/streamclipper
+```
+
+It installs ffmpeg and Python with Homebrew and creates the virtualenv. It then registers a LaunchAgent, so StreamClipper starts when you log in, restarts if it crashes, and keeps the Mac from idle-sleeping while it runs. Logs go to `~/Library/Logs/StreamClipper/`. After editing `.env`, run the script again to restart; `--uninstall` removes the LaunchAgent. On Apple Silicon, Whisper runs on the CPU, which is fine on a Mac Studio.
+
 Open http://127.0.0.1:8000. If you expose it beyond localhost, set `DASHBOARD_PASSWORD` in `.env`, which turns on basic auth.
 
 ### What each key unlocks (all optional, the app runs without them)
