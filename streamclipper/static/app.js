@@ -1,4 +1,9 @@
 const $ = (s, el = document) => el.querySelector(s);
+let TZ = "America/New_York", TZL = "ET";
+const fmtTime = (ts, opts) => {
+  try { return new Date(ts * 1000).toLocaleString("en-US", { timeZone: TZ, hour12: true, ...opts }); }
+  catch { return new Date(ts * 1000).toLocaleString("en-US", { hour12: true, ...opts }); }
+};
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ago = (ts) => {
   if (!ts) return "never";
@@ -6,7 +11,7 @@ const ago = (ts) => {
   if (s < 60) return `${s}s ago`;
   if (s < 3600) return `${Math.round(s / 60)}m ago`;
   if (s < 86400) return `${Math.round(s / 3600)}h ago`;
-  return new Date(ts * 1000).toLocaleDateString();
+  return fmtTime(ts, { month: "short", day: "numeric" });
 };
 
 async function api(path, opts = {}) {
@@ -154,7 +159,10 @@ async function loadStatus() {
   $("#ready-badge").textContent = ready;
   $("#ready-badge").classList.toggle("hidden", !ready);
   renderStreamers();
+  if (st.pause.timezone) { TZ = st.pause.timezone; TZL = st.pause.tz_label || TZL; }
   renderPause(st.pause);
+  lastPause = st.pause;
+  if (tab === "schedule") renderSchedNow();
   renderSpend(st.spend);
 }
 
@@ -175,14 +183,13 @@ function renderPause(p) {
   const parts = [p.reason];
   if (p.editing_now) parts.push(`editing ${p.editing_now} now`);
   if (p.queued) parts.push(`${p.queued} moment${p.queued === 1 ? "" : "s"} queued`);
-  if (p.work_hours && p.mode === "running" && !p.scheduled_pause) parts.push(`editing hours ${p.work_hours}`);
-  if (p.pause_hours && !p.scheduled_pause) parts.push(`pauses ${p.pause_hours}`);
+  if (p.work_hours && p.mode === "running" && !p.scheduled_pause) parts.push(`editing ${p.work_hours_label}`);
+  if (p.pause_hours && !p.scheduled_pause) parts.push(`pauses ${p.pause_hours_label}`);
   $("#pause-reason").textContent = parts.join(" · ");
 }
 $("#pausebar").addEventListener("click", async (e) => {
   if (e.target.closest("#pause-schedule")) {
-    document.querySelector('nav button[data-tab="settings"]').click();
-    setTimeout(() => { const f = document.querySelector('#settings-form [name="pause_hours"]'); f?.scrollIntoView({ block: "center" }); f?.focus(); }, 400);
+    document.querySelector('nav button[data-tab="schedule"]').click();
     return;
   }
   const b = e.target.closest("[data-mode]"); if (!b) return;
@@ -264,7 +271,7 @@ for (const id of ["clip-score", "clip-sort"]) {
     clipSig = ""; loadClips();
   });
 }
-const stamp = (ts) => ts ? new Date(ts * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+const stamp = (ts) => ts ? `${fmtTime(ts, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ${TZL}` : null;
 
 async function loadClips() {
   const qs = new URLSearchParams();
@@ -285,7 +292,7 @@ async function loadClips() {
   grid.innerHTML = clips.map((c) => {
     const sc = c.scores || {};
     const hasVideo = c.output_path && !["recording"].includes(c.status);
-    const when = c.status === "scheduled" ? `goes live ${new Date(c.publish_at * 1000).toLocaleString()}` : ago(c.detected_at);
+    const when = c.status === "scheduled" ? `goes live ${stamp(c.publish_at)}` : ago(c.detected_at);
     return `<div class="card clip" data-id="${c.id}">
       ${hasVideo ? `<video src="/api/clips/${c.id}/video?v=${c.updated_at}" controls preload="metadata" playsinline></video>`
                  : `<div class="novideo">${esc(c.stage || c.status)}…</div>`}
@@ -366,8 +373,116 @@ $("#learn-now").addEventListener("click", async (e) => {
 // ---------------- activity ----------------
 async function loadEvents() {
   const ev = await api("/api/events");
-  $("#events").innerHTML = ev.map((e) => `<li class="${e.level}">${new Date(e.ts * 1000).toLocaleTimeString()} ${e.channel ? `<b>#${esc(e.channel)}</b> ` : ""}${esc(e.message)}</li>`).join("");
+  $("#events").innerHTML = ev.map((e) => `<li class="${e.level}">${fmtTime(e.ts, { hour: "numeric", minute: "2-digit", second: "2-digit" })} ${e.channel ? `<b>#${esc(e.channel)}</b> ` : ""}${esc(e.message)}</li>`).join("");
 }
+
+// ---------------- schedule ----------------
+let lastPause = null;
+const sched = { pause: [], work: [] };
+const parseSpec = (spec) => (spec || "").split(",").map((p) => p.trim()).filter(Boolean).map((p) => {
+  const [a, b] = p.split("-").map((t) => t.trim().split(":").map(Number));
+  return { s: ((a[0] * 60 + (a[1] || 0)) % 1440), e: ((b[0] * 60 + (b[1] || 0)) % 1440) };
+});
+const toSpec = (list) => list.map(({ s, e }) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}-${String(Math.floor(e / 60)).padStart(2, "0")}:${String(e % 60).padStart(2, "0")}`).join(", ");
+const label12 = (m) => { const h = Math.floor(m / 60) % 24, mm = m % 60; return `${h % 12 || 12}${mm ? ":" + String(mm).padStart(2, "0") : ""} ${h < 12 ? "AM" : "PM"}`; };
+
+function timePicker(which, idx, end, m) {
+  const h24 = Math.floor(m / 60), mm = m % 60, h12 = h24 % 12 || 12, pm = h24 >= 12;
+  const mins = [0, 15, 30, 45]; if (!mins.includes(mm)) mins.push(mm); mins.sort((a, b) => a - b);
+  const d = `data-w="${which}" data-i="${idx}" data-end="${end ? 1 : 0}"`;
+  return `<span class="tp">
+    <select ${d} data-part="h" aria-label="hour">${Array.from({ length: 12 }, (_, k) => k + 1).map((h) => `<option ${h === h12 ? "selected" : ""}>${h}</option>`).join("")}</select>
+    <select ${d} data-part="m" aria-label="minutes">${mins.map((x) => `<option value="${x}" ${x === mm ? "selected" : ""}>:${String(x).padStart(2, "0")}</option>`).join("")}</select>
+    <select ${d} data-part="ap" aria-label="AM or PM"><option ${!pm ? "selected" : ""}>AM</option><option ${pm ? "selected" : ""}>PM</option></select></span>`;
+}
+
+function renderRanges(which) {
+  const box = $(which === "pause" ? "#pause-ranges" : "#work-ranges");
+  const list = sched[which];
+  if (!list.length) {
+    box.innerHTML = `<div class="muted small">${which === "pause" ? "No pauses - it runs all day." : "No limits - it edits any time."}</div>`;
+    return;
+  }
+  box.innerHTML = list.map((r, i) => {
+    const len = ((r.e - r.s + 1440) % 1440) || 1440;
+    const note = r.s === r.e ? "all day" : `${Math.floor(len / 60)}h${len % 60 ? " " + (len % 60) + "m" : ""}${r.e < r.s ? " · overnight" : ""}`;
+    return `<div class="range">${timePicker(which, i, false, r.s)}<span class="to">to</span>${timePicker(which, i, true, r.e)}
+      <span class="note">${note}</span><button class="ghost danger del" data-del="${which}" data-i="${i}" aria-label="Remove">✕</button></div>`;
+  }).join("");
+}
+
+function renderTimeline() {
+  const tl = $("#timeline");
+  const pct = (m) => `${(m / 1440) * 100}%`;
+  const blocks = (list, cls) => list.flatMap(({ s, e }) => (s === e ? [[0, 1440]] : e > s ? [[s, e]] : [[s, 1440], [0, e]]))
+    .map(([a, b]) => `<div class="blk ${cls}" style="left:${pct(a)};width:${pct(b - a)}"></div>`).join("");
+  // editing allowed everywhere when no editing hours are set; otherwise only inside them (rest = recording only)
+  const base = sched.work.length ? `<div class="blk rec" style="left:0;width:100%"></div>${blocks(sched.work, "edit")}`
+                                 : `<div class="blk edit" style="left:0;width:100%"></div>`;
+  const ticks = [0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => `<div class="tickline" style="left:${pct(h * 60)}"></div>
+    <div class="tick" style="left:${pct(h * 60)}">${h % 24 === 0 ? "12a" : h === 12 ? "12p" : h < 12 ? h + "a" : (h - 12) + "p"}</div>`).join("");
+  let now = "";
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "numeric", hour12: false }).formatToParts(new Date());
+    const m = (+parts.find((p) => p.type === "hour").value % 24) * 60 + +parts.find((p) => p.type === "minute").value;
+    now = `<div class="now" style="left:${pct(m)}"><span>now</span></div>`;
+  } catch {}
+  tl.innerHTML = base + blocks(sched.pause, "pause") + ticks + now;
+}
+
+function renderSchedNow() {
+  if (!lastPause) return;
+  $("#sched-now").textContent = `It's ${lastPause.now_label} ${lastPause.tz_label} now · ${lastPause.reason}`;
+  renderTimeline();
+}
+
+function renderSchedule() { renderRanges("pause"); renderRanges("work"); renderTimeline(); renderSchedNow(); }
+
+let schedTimer = null;
+function saveSchedule() {
+  renderSchedule();
+  $("#sched-saved").textContent = "Saving…";
+  clearTimeout(schedTimer);
+  schedTimer = setTimeout(async () => {
+    try {
+      await api("/api/settings", { method: "PUT", body: { pause_hours: toSpec(sched.pause), work_hours: toSpec(sched.work), timezone: $("#sched-tz").value } });
+      $("#sched-saved").textContent = "Saved ✓";
+      loadStatus();
+    } catch { $("#sched-saved").textContent = "Not saved"; }
+  }, 500);
+}
+
+async function loadSchedule() {
+  const s = await api("/api/settings");
+  sched.pause = parseSpec(s.pause_hours);
+  sched.work = parseSpec(s.work_hours);
+  $("#sched-tz").value = s.timezone || "America/New_York";
+  $("#sched-saved").textContent = "";
+  renderSchedule();
+}
+
+$("#tab-schedule").addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.id === "sched-tz") { TZ = t.value; saveSchedule(); return; }
+  if (!t.dataset.w) return;
+  const r = sched[t.dataset.w][+t.dataset.i];
+  const key = t.dataset.end === "1" ? "e" : "s";
+  const picker = t.closest(".tp");
+  const h = +picker.querySelector('[data-part="h"]').value % 12;
+  const m = +picker.querySelector('[data-part="m"]').value;
+  const pm = picker.querySelector('[data-part="ap"]').value === "PM";
+  r[key] = (h + (pm ? 12 : 0)) * 60 + m;
+  saveSchedule();
+});
+$("#tab-schedule").addEventListener("click", (e) => {
+  const add = e.target.closest("[data-add]"), del = e.target.closest("[data-del]"), pre = e.target.closest("[data-preset]");
+  if (add) { sched[add.dataset.add].push(add.dataset.add === "pause" ? { s: 1380, e: 420 } : { s: 0, e: 480 }); saveSchedule(); }
+  if (del) { sched[del.dataset.del].splice(+del.dataset.i, 1); saveSchedule(); }
+  if (pre) {
+    const r = { s: +pre.dataset.s, e: +pre.dataset.e };
+    if (!sched[pre.dataset.preset].some((x) => x.s === r.s && x.e === r.e)) { sched[pre.dataset.preset].push(r); saveSchedule(); }
+  }
+});
 
 // ---------------- settings ----------------
 const SETTINGS_HELP = {
@@ -398,7 +513,7 @@ const SETTINGS_HELP = {
 async function loadSettings() {
   const s = await api("/api/settings");
   const form = $("#settings-form");
-  form.innerHTML = Object.entries(s).filter(([k]) => k !== "pause_mode").map(([k, v]) => {
+  form.innerHTML = Object.entries(s).filter(([k]) => !["pause_mode", "pause_hours", "work_hours", "timezone"].includes(k)).map(([k, v]) => {
     const [label, help] = SETTINGS_HELP[k] || [k, ""];
     const input = typeof v === "boolean"
       ? `<select name="${k}"><option value="true" ${v ? "selected" : ""}>On</option><option value="false" ${!v ? "selected" : ""}>Off</option></select>`
@@ -421,6 +536,7 @@ function refresh() {
   if (tab === "rules") loadRules().catch(() => {});
   if (tab === "activity") loadEvents().catch(() => {});
   if (tab === "settings") loadSettings().catch(() => {});
+  if (tab === "schedule") loadSchedule().catch(() => {});
 }
 refresh();
 setInterval(() => {

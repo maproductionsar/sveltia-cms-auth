@@ -94,6 +94,11 @@ def status():
     return {"integrations": cfg_flags, "streamers": streamers, "counts": counts, "spend": spend(),
             "pause": {"mode": cfg["pause_mode"], "editing_allowed": allowed, "reason": reason,
                       "work_hours": cfg["work_hours"], "pause_hours": cfg["pause_hours"],
+                      "work_hours_label": schedule.fmt_hours(cfg["work_hours"], cfg),
+                      "pause_hours_label": schedule.fmt_hours(cfg["pause_hours"], cfg),
+                      "timezone": str(schedule.tz(cfg)), "tz_label": schedule.tz_label(cfg),
+                      "now_label": schedule.fmt_minutes(schedule.now_local(cfg).hour * 60
+                                                        + schedule.now_local(cfg).minute),
                       "scheduled_pause": schedule.in_pause_hours(cfg), "queued": counts.get("queued", 0),
                       "editing_now": len(pipeline.active)}}
 
@@ -387,6 +392,13 @@ def put_settings(body: dict):
     for key in ("work_hours", "pause_hours"):
         if key in body:
             schedule.parse_hours(body[key])  # raises ValueError -> 400 with a readable message
+    if "timezone" in body:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(str(body["timezone"]))
+        except (ZoneInfoNotFoundError, ValueError):
+            raise HTTPException(400, f"unknown time zone {body['timezone']!r}")
     old = db.setting("pause_mode")
     out = db.update_settings(body)
     if out["pause_mode"] != old:

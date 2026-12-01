@@ -14,6 +14,7 @@
       <button data-tab="clips">Clips <span id="ready-badge" class="badge hidden"></span></button>
       <button data-tab="rules">Rules</button>
       <button data-tab="activity">Activity</button>
+      <button data-tab="schedule">Schedule</button>
       <button data-tab="settings">Settings</button>
     </nav>
     <div id="integrations" class="integrations"></div>
@@ -94,6 +95,56 @@
     <!-- ACTIVITY -->
     <section id="tab-activity" class="tab">
       <div class="card"><ul id="events" class="events"></ul></div>
+    </section>
+
+    <!-- SCHEDULE -->
+    <section id="tab-schedule" class="tab">
+      <div class="card">
+        <div class="sched-head">
+          <h2>Your day</h2>
+          <label class="tzpick">Time zone
+            <select id="sched-tz">
+              <option value="America/New_York">Eastern (ET)</option>
+              <option value="America/Chicago">Central (CT)</option>
+              <option value="America/Denver">Mountain (MT)</option>
+              <option value="America/Phoenix">Arizona (MST)</option>
+              <option value="America/Los_Angeles">Pacific (PT)</option>
+              <option value="UTC">UTC</option>
+            </select>
+          </label>
+        </div>
+        <div id="sched-now" class="muted small"></div>
+        <div id="timeline" class="timeline" aria-label="24-hour timeline"></div>
+        <div class="legend small"><span><i class="sw pause"></i>Paused</span><span><i class="sw edit"></i>Editing allowed</span>
+          <span><i class="sw rec"></i>Recording only (edits wait)</span></div>
+      </div>
+
+      <div class="card">
+        <h2>⏹ Pause everything</h2>
+        <p class="muted small">Stops watching, recording and editing at these times every day, for example while you sleep or work.
+          Moments during a pause are missed.</p>
+        <div id="pause-ranges" class="ranges"></div>
+        <div class="row">
+          <button class="ghost" data-add="pause">＋ Add time range</button>
+          <span class="muted small">Quick add:</span>
+          <button class="chip" data-preset="pause" data-s="1380" data-e="420">Overnight 11 PM–7 AM</button>
+          <button class="chip" data-preset="pause" data-s="540" data-e="1020">Work day 9 AM–5 PM</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>✂️ Editing hours</h2>
+        <p class="muted small">Heavy editing only runs at these times. The rest of the day it keeps recording and edits wait in the queue,
+          so your Mac stays free while you use it. No ranges = edit any time.</p>
+        <div id="work-ranges" class="ranges"></div>
+        <div class="row">
+          <button class="ghost" data-add="work">＋ Add time range</button>
+          <span class="muted small">Quick add:</span>
+          <button class="chip" data-preset="work" data-s="0" data-e="480">Overnight 12 AM–8 AM</button>
+          <button class="chip" data-preset="work" data-s="540" data-e="1020">While I'm out 9 AM–5 PM</button>
+        </div>
+      </div>
+      <div id="sched-saved" class="muted small sched-saved"></div>
     </section>
 
     <!-- SETTINGS -->

@@ -90,9 +90,10 @@ Watching chat and recording are light, because the stream is copied to disk with
 - **Pause editing**: keeps watching and recording, so moments still get caught. They wait in the **queued** list and are edited when you resume. This is the mode to use while you game or work.
 - **Pause everything**: stops watching and recording as well. Moments that happen during this time are missed.
 
-Under **Settings** (the **⏰ Schedule** button in the bar takes you there):
-- **Pause everything during** (e.g. `09:00-17:00`) works like pressing Pause everything at those times every day. Nothing is watched or recorded during those hours. An edit that's already running is allowed to finish.
-- **Editing hours** (e.g. `23:00-09:00, 12:00-13:00`) limits heavy work to your off-times automatically.
+On the **Schedule** tab (the **⏰ Schedule** button in the bar opens it), times are in Eastern Time with AM/PM, and you can change the time zone:
+- **Pause everything** ranges (e.g. 11 PM–7 AM) work like pressing Pause everything at those times every day. Nothing is watched or recorded during them. An edit that's already running is allowed to finish.
+- A 24-hour timeline shows when it's paused, editing, or only recording.
+- **Editing hours** (also on the Schedule tab) limits heavy work to your off-times automatically.
 - **Low CPU priority** (on by default) runs ffmpeg at idle priority and leaves half the cores free for Whisper, so your own apps win if you sit down mid-edit.
 
 Queued moments survive restarts, and edits cut off by a reboot are queued again. Each queued moment is a raw recording of about 50–150 MB until it's edited.

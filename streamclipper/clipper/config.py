@@ -71,7 +71,8 @@ DEFAULT_SETTINGS = {
     "max_parallel_jobs": 1,
     "pause_mode": "running",  # running | editing (queue edits, keep recording) | all (stop everything)
     "work_hours": "",
-    "pause_hours": "",  # pause EVERYTHING during these times, e.g. "09:00-17:00"; blank = never  # when editing may run, e.g. "23:00-09:00, 12:00-13:00"; blank = any time
+    "pause_hours": "",
+    "timezone": "America/New_York",  # schedule times are in this zone (Eastern, follows daylight saving)  # pause EVERYTHING during these times, e.g. "09:00-17:00"; blank = never  # when editing may run, e.g. "23:00-09:00, 12:00-13:00"; blank = any time
     "low_priority": True,  # edit at idle CPU priority so your own apps come first
     "ai_quick_check": True,  # cheap text-only check before the full frames call; drops spikes with nothing in them
     "moment_frames": 6,  # frames the moment finder looks at

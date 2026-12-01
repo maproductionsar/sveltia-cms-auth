@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import db
 
@@ -34,6 +35,42 @@ def parse_hours(spec: str) -> list[tuple[int, int]]:
     return out
 
 
+def tz(cfg: dict | None = None) -> ZoneInfo:
+    name = (cfg or db.get_settings()).get("timezone") or "America/New_York"
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("America/New_York")
+
+
+def now_local(cfg: dict | None = None) -> datetime:
+    return datetime.now(tz(cfg))
+
+
+def tz_label(cfg: dict | None = None) -> str:
+    """Short zone name for display, e.g. 'ET' for America/New_York."""
+    return {"America/New_York": "ET", "America/Chicago": "CT", "America/Denver": "MT", "America/Phoenix": "MST",
+            "America/Los_Angeles": "PT", "UTC": "UTC"}.get(str(tz(cfg)), now_local(cfg).strftime("%Z"))
+
+
+def fmt_minutes(m: int) -> str:
+    h, mm = divmod(m % 1440, 60)
+    suffix = "AM" if h < 12 else "PM"
+    h12 = h % 12 or 12
+    return f"{h12}:{mm:02d} {suffix}" if mm else f"{h12} {suffix}"
+
+
+def fmt_hours(spec: str, cfg: dict | None = None) -> str:
+    """'23:00-07:00, 12:00-13:30' -> '11 PM–7 AM, 12 PM–1:30 PM ET'."""
+    try:
+        ranges = parse_hours(spec)
+    except ValueError:
+        return spec
+    if not ranges:
+        return ""
+    return ", ".join(f"{fmt_minutes(a)}–{fmt_minutes(b)}" for a, b in ranges) + f" {tz_label(cfg)}"
+
+
 def in_hours(spec: str, now: datetime | None = None, empty: bool = True) -> bool:
     """Is `now` inside any of the ranges? `empty` is the answer when no ranges are set."""
     ranges = parse_hours(spec)
@@ -56,18 +93,18 @@ def editing_state(cfg: dict | None = None) -> tuple[bool, str]:
     if mode == "all":
         return False, "Paused - not watching, recording or editing"
     if in_pause_hours(cfg):
-        return False, f"Scheduled pause ({cfg['pause_hours']}) - not watching, recording or editing"
+        return False, f"Scheduled pause ({fmt_hours(cfg['pause_hours'], cfg)}) - not watching, recording or editing"
     if mode == "editing":
         return False, "Editing paused - still recording moments for later"
-    if not in_hours(cfg["work_hours"]):
-        return False, f"Outside editing hours ({cfg['work_hours']}) - moments are queued"
+    if not in_hours(cfg["work_hours"], now_local(cfg)):
+        return False, f"Outside editing hours ({fmt_hours(cfg['work_hours'], cfg)}) - moments are queued"
     return True, "Running"
 
 
 def in_pause_hours(cfg: dict | None = None) -> bool:
     cfg = cfg or db.get_settings()
     try:
-        return in_hours(cfg.get("pause_hours", ""), empty=False)
+        return in_hours(cfg.get("pause_hours", ""), now_local(cfg), empty=False)
     except ValueError:
         return False
 
