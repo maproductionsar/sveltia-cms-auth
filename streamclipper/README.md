@@ -72,6 +72,16 @@ YouTube Analytics API, then authorise once (for example with the OAuth Playgroun
 - **Settings**: spike thresholds, keywords, clip length, minimum score, auto-publish (off by default, so you sign off on every clip), and upload spacing.
 - Drop `.mp3`/`.wav` sound effects into `assets/sfx/` and one gets mixed in at the punchline.
 
+## Using it from your phone
+
+```bash
+./mac/install.sh --phone
+```
+
+This makes the dashboard reachable from devices on the same Wi-Fi, behind a password. If `.env` has no `DASHBOARD_PASSWORD`, the installer creates one and prints it once. When the browser asks you to log in, enter anything as the username and that password. The installer also prints the address to open, for example `http://Adams-Mac-Studio.local:8000`. On iPhone, use Share → Add to Home Screen to get an app-like icon. Run `./mac/install.sh --local` to turn phone access off again.
+
+To reach it when you're away from home, install [Tailscale](https://tailscale.com) (free) on the Mac and your phone, then open `http://<mac-name>:8000` from the phone. Don't forward the port on your router: the dashboard has a password, but no HTTPS.
+
 ## Running it on the computer you also use
 
 Watching chat and recording are light, because the stream is copied to disk without re-encoding. Editing (Whisper + ffmpeg) is the heavy part. The bar under the header has three modes:
