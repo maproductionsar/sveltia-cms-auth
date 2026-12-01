@@ -38,7 +38,9 @@ def next_slot() -> float:
     gap = float(db.setting("schedule_gap_min")) * 60
     last = db.one("SELECT MAX(publish_at) AS t FROM clips WHERE status IN ('scheduled','published')")
     base = max(time.time() + 300, (last["t"] or 0) + gap)
-    return base
+    from .posting import next_slot as best_slot
+
+    return best_slot(base)
 
 
 def upload_video(path: Path, title: str, description: str, tags: list[str], publish_at: float | None,

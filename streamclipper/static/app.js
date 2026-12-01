@@ -577,7 +577,17 @@ function saveSchedule() {
   }, 500);
 }
 
+async function loadPostingTimes() {
+  const p = await api("/api/posting-times");
+  const hrs = Object.entries(p.by_hour || {});
+  const max = Math.max(0.01, ...hrs.map(([, v]) => v));
+  $("#post-times").innerHTML = `<p><b>${p.labels.join(" · ")} ${p.tz_label}</b>
+      <span class="muted small"> - ${p.learned ? `learned from ${p.clips} published clips` : `starting guess; it learns after ${p.needed} published clips (${p.clips} so far)`}${p.enabled ? "" : " · smart posting is OFF in Settings"}</span></p>`
+    + (hrs.length ? `<div class="hourbars">${hrs.map(([h, v]) => `<div title="${v * 100 | 0}% percentile"><i style="height:${(v / max) * 100}%"></i><span>${label12(h * 60).replace(":00", "").replace(" ", "")}</span></div>`).join("")}</div>` : "");
+}
+
 async function loadSchedule() {
+  loadPostingTimes().catch(() => {});
   const s = await api("/api/settings");
   sched.pause = parseSpec(s.pause_hours);
   sched.work = parseSpec(s.work_hours);
@@ -634,6 +644,7 @@ const SETTINGS_HELP = {
   compilation_day: ["Compilation day", "e.g. Sunday"],
   compilation_time: ["Compilation time", "e.g. 6 PM (in your Schedule time zone)"],
   compilation_size: ["Clips in the compilation", "Top N clips of the week, counted down"],
+  smart_posting: ["Smart posting times", "Schedule uploads into your best-performing hours (see the Schedule tab)"],
   twitch_clips_enabled: ["Use popular Twitch clips", "Also clip moments viewers clipped on Twitch (needs Twitch API keys). Only while the streamer is live."],
   twitch_clip_min_views: ["Twitch clip minimum views", "Only clips with at least this many views count"],
   twitch_clips_per_hour: ["Twitch clips per streamer per hour", "Cap on how many Twitch-clip moments get processed (each costs AI like a normal clip)"],

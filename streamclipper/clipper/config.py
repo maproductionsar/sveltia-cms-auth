@@ -85,6 +85,7 @@ DEFAULT_SETTINGS = {
     "max_attempts": 2,  # edit + at most one re-cut; use "Force through" for clips you like anyway
     "auto_publish": False,  # False = clips wait in "Ready" for your approval on the dashboard
     "schedule_gap_min": 90,  # spacing between scheduled uploads
+    "smart_posting": True,  # schedule into the hours your clips do best (see the Schedule tab)
     "global_categories": "",  # comma list; empty = any game/category
     "pinned_comment": "Who did it best? 👇",
     "max_parallel_jobs": 1,

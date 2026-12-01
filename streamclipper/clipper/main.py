@@ -576,6 +576,17 @@ def decisions_summary():
     return decisions.summary()
 
 
+@app.get("/api/posting-times")
+def posting_times():
+    from . import posting
+
+    s = posting.stats()
+    s["labels"] = [schedule.fmt_minutes(h * 60) for h in s["hours"]]
+    s["tz_label"] = schedule.tz_label()
+    s["enabled"] = bool(db.setting("smart_posting"))
+    return s
+
+
 @app.get("/api/compilations")
 def list_compilations():
     rows = db.q("SELECT * FROM compilations ORDER BY id DESC LIMIT 10")

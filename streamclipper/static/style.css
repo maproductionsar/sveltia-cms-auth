@@ -120,6 +120,10 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .comp { display: grid; grid-template-columns: minmax(0, 420px) 1fr; gap: 14px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
 .comp video { width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 10px; }
 @media (max-width: 700px) { .comp { grid-template-columns: 1fr; } }
+.hourbars { display: flex; gap: 6px; align-items: flex-end; height: 90px; margin-top: 8px; }
+.hourbars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center; }
+.hourbars i { display: block; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 3px; }
+.hourbars span { font-size: 10px; color: var(--muted); margin-top: 3px; }
 .spend { margin-left: auto; font-size: 13px; color: var(--muted); cursor: help; white-space: nowrap; }
 @media (max-width: 600px) { .pausebar { padding: 10px 12px; } .seg button { padding: 6px 8px; font-size: 13px; } }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; z-index: 20; }
