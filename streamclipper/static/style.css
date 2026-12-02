@@ -140,3 +140,12 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 @media (max-width: 600px) { .pausebar { padding: 10px 12px; } .seg button { padding: 6px 8px; font-size: 13px; } }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; z-index: 20; }
 @media (max-width: 600px) { main { padding: 12px; } header { padding: 10px 12px; } .integrations { margin-left: 0; } }
+
+/* schedule menu */
+.sched-pop { position: absolute; z-index: 50; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.45); display: flex; flex-direction: column; gap: 8px; }
+.sched-pop .sched-h { font-weight: 600; }
+.sched-pop .sched-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.sched-pop .sched-custom { display: flex; gap: 6px; align-items: center; }
+.sched-pop .sched-custom input, .sched-pop .sched-custom select { flex: 1; min-width: 0; }
+.sched-pop .sched-custom input[type=number] { max-width: 70px; }

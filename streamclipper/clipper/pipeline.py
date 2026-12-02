@@ -326,11 +326,12 @@ class Pipeline:
 
     # ---------- publishing ----------
 
-    async def publish(self, cid: int, now: bool = False) -> None:
+    async def publish(self, cid: int, now: bool = False, at: float | None = None) -> None:
         clip = db.get_clip(cid)
         if not clip or not clip.get("output_path"):
             raise RuntimeError("clip has no rendered video")
-        publish_at = None if now else publisher.next_slot()
+        # at = a time you chose (YouTube needs it a few minutes ahead); otherwise the next smart slot
+        publish_at = None if now else (max(at, time.time() + 300) if at else publisher.next_slot())
         db.update_clip(cid, stage="uploading")
         try:
             vid = await asyncio.to_thread(publisher.upload_youtube, clip, publish_at)
@@ -340,7 +341,7 @@ class Pipeline:
             raise
         db.update_clip(cid, status="scheduled" if publish_at else "published", stage=None, error=None, youtube_id=vid,
                        publish_at=publish_at or time.time(), published_at=None if publish_at else time.time())
-        when = time.strftime("%a %H:%M", time.localtime(publish_at)) if publish_at else "now"
+        when = time.strftime("%a %-I:%M %p", time.localtime(publish_at)) if publish_at else "now"
         db.log(f"clip #{cid} uploaded to YouTube ({vid}), goes live {when}", channel=clip["channel"])
         await slack(f":rocket: Clip #{cid} *{clip['title']}* uploaded - live {when}: https://youtube.com/shorts/{vid}")
         from .config import has_tiktok

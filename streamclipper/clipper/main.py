@@ -380,14 +380,27 @@ def edit_clip(cid: int, body: dict):
 
 
 @app.post("/api/clips/{cid}/approve")
-async def approve(cid: int, now: bool = False):
+async def approve(cid: int, now: bool = False, at: float | None = None, delay_minutes: float | None = None):
+    """Schedule a clip. Default = the app picks the best slot; delay_minutes = that long from now; at = exact epoch time."""
     c = db.get_clip(cid)
     if not c or c["status"] not in ("ready", "draft"):
         raise HTTPException(400, "only clips in Ready or Drafts can be published")
     if not has_youtube():
         raise HTTPException(400, "YouTube is not configured - download the clip instead")
+    target = None
+    if not now and delay_minutes is not None:
+        if delay_minutes <= 0 or delay_minutes > 60 * 24 * 180:
+            raise HTTPException(400, "pick a delay between a few minutes and 180 days")
+        target = time.time() + delay_minutes * 60
+    elif not now and at is not None:
+        if at < time.time() - 60 or at > time.time() + 86400 * 180:
+            raise HTTPException(400, "pick a time in the future (within 180 days)")
+        target = at
+    trig = dict(c.get("trigger") or {})
+    trig["want_at"] = target  # remembered in case YouTube's limit parks it in Drafts
+    db.update_clip(cid, trigger=trig)
     try:
-        await pipeline.publish(cid, now=now)
+        await pipeline.publish(cid, now=now, at=target)
     except Exception as exc:  # noqa: BLE001
         if drafts.is_limit_error(exc):  # YouTube's upload limit: park it in Drafts, it uploads when the limit lifts
             drafts.block(str(exc))

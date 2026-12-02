@@ -304,6 +304,70 @@ $("#upload-form").addEventListener("submit", async (e) => {
   loadClips();
 });
 
+// ---------------- schedule menu (Ready clips + Drafts) ----------------
+function closeSchedule() { document.querySelector(".sched-pop")?.remove(); }
+function openSchedule(id, btn) {
+  const open = document.querySelector(".sched-pop");
+  closeSchedule();
+  if (open && open.dataset.id === String(id)) return;  // second tap closes it
+  const pop = document.createElement("div");
+  pop.className = "sched-pop";
+  pop.dataset.id = id;
+  const pad = (n) => String(n).padStart(2, "0");
+  const d = new Date(Date.now() + 3600e3);
+  const local = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  pop.innerHTML = `<div class="sched-h">Schedule clip #${id}</div>
+    <button class="primary" data-when="auto">⚡ Best time <span class="small">(let it decide)</span></button>
+    <div class="small muted">or from right now:</div>
+    <div class="sched-grid">${[[15, "15 min"], [60, "1 hr"], [180, "3 hr"], [360, "6 hr"], [720, "12 hr"], [1440, "24 hr"]]
+      .map(([m, l]) => `<button data-when="delay" data-min="${m}">in ${l}</button>`).join("")}</div>
+    <div class="sched-custom"><input type="number" min="1" step="1" value="2" aria-label="amount">
+      <select aria-label="unit"><option value="1">minutes</option><option value="60" selected>hours</option><option value="1440">days</option></select>
+      <button data-when="custom">Set</button></div>
+    <div class="small muted">or an exact time:</div>
+    <div class="sched-custom"><input type="datetime-local" value="${local}" min="${local.slice(0, 11)}00:00"><button data-when="exact">Set</button></div>
+    <button class="ghost" data-when="cancel">Cancel</button>`;
+  document.body.append(pop);
+  const r = btn.getBoundingClientRect(), w = Math.min(300, window.innerWidth - 24);
+  pop.style.width = w + "px";
+  pop.style.left = Math.max(12, Math.min(r.left + window.scrollX, window.scrollX + window.innerWidth - w - 12)) + "px";
+  pop.style.top = (r.bottom + window.scrollY + 6) + "px";
+  pop.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  pop.addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-when]"); if (!b) return;
+    const w = b.dataset.when;
+    if (w === "cancel") return closeSchedule();
+    let qs = "";
+    if (w === "delay") qs = `?delay_minutes=${b.dataset.min}`;
+    if (w === "custom") {
+      const n = +pop.querySelector(".sched-custom input[type=number]").value, unit = +pop.querySelector("select").value;
+      if (!(n > 0)) return toast("Enter how long to wait");
+      qs = `?delay_minutes=${n * unit}`;
+    }
+    if (w === "exact") {
+      const v = pop.querySelector("input[type=datetime-local]").value, t = new Date(v).getTime() / 1000;
+      if (!v || !(t > Date.now() / 1000)) return toast("Pick a time in the future");
+      qs = `?at=${t}`;
+    }
+    pop.querySelectorAll("button").forEach((x) => (x.disabled = true));
+    b.textContent = "Uploading…";
+    try {
+      const c = await api(`/api/clips/${id}/approve${qs}`, { method: "POST" });
+      const want = c.trigger?.want_at;
+      toast(c.drafted ? (want ? `YouTube's upload limit is hit - kept in Drafts, it'll go live ${stamp(want)} (or the next good slot) once it uploads`
+                              : "YouTube's upload limit is hit - kept in Drafts, it'll upload automatically")
+                      : `Scheduled - goes live ${stamp(c.publish_at)}`);
+      closeSchedule();
+    } catch { pop.querySelectorAll("button").forEach((x) => (x.disabled = false)); b.textContent = "Try again"; return; }
+    clipSig = ""; draftSig = ""; loadClips(); loadDrafts(); loadStatus();
+  });
+}
+document.addEventListener("click", (e) => {
+  const pop = document.querySelector(".sched-pop");
+  if (pop && !pop.contains(e.target) && !e.target.closest('button[data-act="approve"]')) closeSchedule();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSchedule(); });
+
 let draftSig = "";
 async function loadDrafts() {
   const d = await api("/api/drafts");
@@ -320,9 +384,10 @@ async function loadDrafts() {
       <h3>${c.starred ? "⭐ " : ""}${esc(c.title || `Clip #${c.id}`)}</h3>
       <div class="small muted">#${i + 1} in line · ${esc(c.channel)} · ${(c.scores && c.scores.overall != null) ? c.scores.overall + "/10" : "no score"}</div>
       ${c.error ? `<div class="small muted">${esc(c.error)}</div>` : ""}
+      ${c.trigger?.want_at > Date.now() / 1000 ? `<div class="small">🕒 Will go live ${stamp(c.trigger.want_at)} once it uploads</div>` : ""}
       <div class="actions" style="margin-top:8px">
         <button class="ghost star ${c.starred ? "on" : ""}" data-act="star">${c.starred ? "★ Starred" : "☆ Star"}</button>
-        <button class="primary" data-act="approve">Upload now</button>
+        <button class="primary" data-act="approve">🗓 Schedule</button>
         <button class="ghost" data-act="undraft">Back to Ready</button>
         <a href="/api/clips/${c.id}/video" download><button class="ghost">Download</button></a>
       </div></div>`).join("")
@@ -331,14 +396,11 @@ async function loadDrafts() {
 $("#drafts").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
   const id = b.closest(".clip").dataset.id, act = b.dataset.act;
+  if (act === "approve") { openSchedule(+id, b); return; }
   b.disabled = true;
   try {
     if (act === "star") await api(`/api/clips/${id}/star`, { method: "POST", body: { starred: !b.classList.contains("on") } });
     if (act === "undraft") await api(`/api/clips/${id}/undraft`, { method: "POST" });
-    if (act === "approve") {
-      const r = await api(`/api/clips/${id}/approve`, { method: "POST" });
-      toast(r.drafted ? "Still blocked by YouTube's upload limit - it stays in Drafts" : "Uploaded");
-    }
   } finally { b.disabled = false; draftSig = ""; loadDrafts(); loadStatus(); }
 });
 $("#drafts-now").addEventListener("click", async (e) => {
@@ -440,8 +502,8 @@ async function loadClips() {
       <div class="actions" style="margin-top:8px">
         ${["ready", "draft"].includes(c.status) ? `<button class="ghost star ${c.starred ? "on" : ""}" data-act="star" title="Star = upload first">${c.starred ? "★" : "☆"}</button>` : ""}
         ${c.status === "ready" ? `<button data-act="draft">Save to Drafts</button>` : ""}
-        ${c.status === "draft" ? `<button class="primary" data-act="approve">Schedule</button><button class="ghost" data-act="undraft">Back to Ready</button>` : ""}
-        ${c.status === "ready" ? `<button class="primary" data-act="approve">Schedule</button><button data-act="approve-now">Post now</button><button class="ghost" data-act="edit">Edit title</button><button class="ghost danger" data-act="reject">Reject</button>` : ""}
+        ${c.status === "draft" ? `<button class="primary" data-act="approve">🗓 Schedule</button><button class="ghost" data-act="undraft">Back to Ready</button>` : ""}
+        ${c.status === "ready" ? `<button class="primary" data-act="approve">🗓 Schedule</button><button data-act="approve-now">Post now</button><button class="ghost" data-act="edit">Edit title</button><button class="ghost danger" data-act="reject">Reject</button>` : ""}
         ${hasVideo && !["scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="adjust">✂ Adjust timing</button>` : ""}
         ${hasVideo && ["ready", "draft", "scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="tiktok">📱 ${c.tiktok_publish_id ? "Send to TikTok again" : "Send to TikTok"}</button>` : ""}
         ${c.tiktok_status ? `<button class="ghost" data-act="ttcaption">Copy TikTok caption</button>` : ""}
@@ -503,13 +565,10 @@ $("#clips").addEventListener("click", async (e) => {
   const id = b.closest(".clip").dataset.id;
   const act = b.dataset.act;
   if (act === "adjust") { await toggleAdjust(+id); return; }
+  if (act === "approve") { openSchedule(+id, b); return; }
   if (act === "nudge" || act === "recut" || act === "reset") { await adjustAction(+id, b); return; }
   b.disabled = true;
   try {
-    if (act === "approve") {
-      const r = await api(`/api/clips/${id}/approve`, { method: "POST" });
-      if (r.drafted) toast("YouTube's upload limit is reached - saved to Drafts, it'll upload automatically");
-    }
     if (act === "draft") { await api(`/api/clips/${id}/draft`, { method: "POST" }); toast("Saved to Drafts"); }
     if (act === "tiktok") { await api(`/api/clips/${id}/tiktok`, { method: "POST" }); toast("Sending a clean version to your TikTok inbox…"); }
     if (act === "ttcaption") {

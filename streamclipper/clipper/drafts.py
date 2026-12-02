@@ -71,8 +71,9 @@ def state() -> dict:
 async def upload_one(pipeline, cid: int) -> bool:
     """Try to upload one draft. Returns True on success; on a limit error the queue pauses and it stays a draft."""
     clip = db.get_clip(cid)
-    try:
-        await pipeline.publish(cid)
+    want = (clip.get("trigger") or {}).get("want_at")
+    try:  # your chosen time if it's still ahead, otherwise the next smart slot
+        await pipeline.publish(cid, at=want if want and want > time.time() + 300 else None)
     except Exception as exc:  # noqa: BLE001
         if is_limit_error(exc):
             until = block(str(exc))
