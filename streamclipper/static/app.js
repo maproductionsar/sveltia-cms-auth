@@ -81,15 +81,33 @@ function streamerCard(s) {
     <div class="meter"><i style="width:0"></i></div>
     <label class="field">Categories to clip (blank = anything)
       <input class="categories" value="${esc(s.categories.join(", "))}" placeholder="e.g. Just Chatting, Grand Theft Auto V, Valorant"/></label>
-    <label class="field">Sensitivity <span class="sens-val">${s.sensitivity}x</span>
-      <input class="sensitivity" type="range" min="0.3" max="3" step="0.1" value="${s.sensitivity}"/></label>
+    <div class="field"><div>Sensitivity <b class="sens-val">${s.sensitivity}x</b> <span class="small muted">(higher = more clips)</span></div>
+      <div class="sens-row"><button type="button" class="sens-step" data-step="-0.1" aria-label="Less sensitive">−</button>
+        <input class="sensitivity" type="range" min="0.3" max="3" step="0.1" value="${s.sensitivity}" aria-label="Sensitivity"/>
+        <button type="button" class="sens-step" data-step="0.1" aria-label="More sensitive">+</button></div></div>
     <div class="actions">
       <button class="save">Save</button>
       <button class="cam ghost">${s.cam ? "Edit cam box" : "Set cam box"}</button>
       <button class="clipnow ghost">Clip now</button>
       <button class="remove ghost danger">Remove</button>
     </div>`;
-  $(".sensitivity", el).addEventListener("input", (e) => ($(".sens-val", el).textContent = `${e.target.value}x`));
+  const sens = $(".sensitivity", el);
+  let sensTimer;
+  const saveSens = () => {  // saves on its own, no need to press Save
+    clearTimeout(sensTimer);
+    sensTimer = setTimeout(async () => {
+      await api(`/api/streamers/${s.id}`, { method: "PATCH", body: { sensitivity: +sens.value } });
+      toast(`Sensitivity ${sens.value}x saved`);
+    }, 700);
+  };
+  sens.addEventListener("input", () => ($(".sens-val", el).textContent = `${sens.value}x`));
+  sens.addEventListener("change", saveSens);
+  el.querySelectorAll(".sens-step").forEach((b) => b.addEventListener("click", () => {
+    const v = Math.min(3, Math.max(0.3, Math.round((+sens.value + +b.dataset.step) * 10) / 10));
+    sens.value = v;
+    $(".sens-val", el).textContent = `${sens.value}x`;
+    saveSens();
+  }));
   $(".enabled", el).addEventListener("change", async (e) => {
     await api(`/api/streamers/${s.id}`, { method: "PATCH", body: { enabled: e.target.checked } });
     loadStatus();
