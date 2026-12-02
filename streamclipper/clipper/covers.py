@@ -95,8 +95,8 @@ def make(clip: dict) -> Path | None:
         lines = lines[:3]
         line_h = int(size * 1.08)
         cam = (db.get_streamer(clip["streamer_id"]) or {}).get("cam") if clip.get("streamer_id") else None
-        mid = editor.CAM_H if cam else int(H * 0.40)  # on the cam/gameplay seam, or upper-middle
-        top = mid - len(lines) * line_h // 2
+        # just below the cam (never over the streamer's face), or upper-middle for full-frame clips
+        top = editor.CAM_H + 70 if cam else int(H * 0.40) - len(lines) * line_h // 2
         band = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         bd = ImageDraw.Draw(band)
         for i in reversed(range(60)):  # feathered band: widest + faintest first, darkest in the middle
