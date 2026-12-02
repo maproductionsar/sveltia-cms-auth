@@ -874,7 +874,7 @@ const SETTINGS_HELP = {
   caption_emphasis: ["Branding · key word colour", "Hex colour for the words the AI picks to stand out (names, NO WAY, numbers), e.g. #3DFF6E"],
   caption_pop: ["Branding · word pop", "The word being spoken briefly pops bigger"],
   auto_cover: ["Covers · set a cover on YouTube", "Makes a cover (punchline frame + hook text + streamer name) and sets it as the thumbnail after upload. Shows on your channel page, search and suggested videos - never in the video. No AI credits."],
-  cover_style: ["Covers · style", "luxe = soft-gold frame with a subtle gradient, champagne lettering · bold = bright border with yellow/white text"],
+  cover_style: ["Covers · style", "luxe = thin frame with a subtle gradient in your brand colour (the highlighted word colour) · bold = bright border with yellow/white text"],
   cover_border: ["Covers · border gradient (bold style)", "Two colours, top to bottom, e.g. #FFE600,#FF8A00. Blank = no border."],
   end_card: ["Branding · end card", "A short 'follow for more' card at the end. Off by default: Shorts loop, and an end card breaks the loop, which hurts replays"],
   end_card_text: ["Branding · end card text", "Emoji may not show up - plain text works best"],

@@ -56,8 +56,21 @@ def _frame(clip: dict, folder: Path) -> Path | None:
 
 
 # ---------- "luxe" style: metallic gold frame, gold lettering, vignette ----------
-GOLD_STOPS = [(0.0, (226, 196, 120)), (0.5, (205, 168, 88)), (1.0, (178, 140, 64))]  # soft gold, a gentle shift
-TEXT_GOLD = [(0.0, (250, 238, 205)), (1.0, (226, 200, 140))]  # champagne: barely-there gradient
+# Colours come from your brand's highlight colour (Settings -> Branding), so covers match the channel's yellow.
+GOLD_STOPS = [(0.0, (255, 240, 90)), (0.5, (255, 226, 0)), (1.0, (232, 190, 0))]
+TEXT_GOLD = [(0.0, (255, 250, 200)), (1.0, (255, 232, 40))]
+
+
+def _mix(c, other, k):
+    return tuple(int(round(c[i] + (other[i] - c[i]) * k)) for i in range(3))
+
+
+def _theme(hi) -> None:
+    """Frame: a gentle shift around the brand colour. Text: pale tint -> brand colour (barely-there gradient)."""
+    global GOLD_STOPS, TEXT_GOLD
+    base = tuple(hi[:3])
+    GOLD_STOPS = [(0.0, _mix(base, (255, 255, 255), 0.30)), (0.5, base), (1.0, _mix(base, (0, 0, 0), 0.12))]
+    TEXT_GOLD = [(0.0, _mix(base, (255, 255, 255), 0.70)), (1.0, _mix(base, (255, 255, 255), 0.08))]
 
 
 def _ramp(stops, t):
@@ -67,11 +80,12 @@ def _ramp(stops, t):
     return np.stack([np.interp(t, xs, [c[i] for _, c in stops]) for i in range(3)], axis=-1)
 
 
-def _metal(w: int, h: int, stops=GOLD_STOPS, diagonal: bool = True):
+def _metal(w: int, h: int, stops=None, diagonal: bool = True):
     """A smooth gradient image (diagonal by default)."""
     import numpy as np
     from PIL import Image
 
+    stops = stops or GOLD_STOPS
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     t = ((xx / w) * 0.55 + (yy / h) * 0.45) if diagonal else yy / h
     rgb = _ramp(stops, np.clip(t, 0, 1)).astype(np.uint8)
@@ -174,6 +188,7 @@ def make(clip: dict) -> Path | None:
     img = Image.open(frame).convert("RGBA").resize((W, H))
     luxe = cfg.get("cover_style", "luxe") == "luxe"
     if luxe:
+        _theme(b["hi"])
         _vignette(img)
 
     # text: the hook (fallback: title), huge, on a soft dark band so it reads at thumbnail size
