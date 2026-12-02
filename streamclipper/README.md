@@ -26,7 +26,7 @@ dashboard (add/remove streamers, categories, cam box, approve)  ◀── qualit
 | virality-critic | `clipper/critic.py` | A separate Claude call that never saw the edit scores hook, retention, shareability and cut quality. If a clip fails, it gets fixes and is re-cut, up to N tries. |
 | publish | `clipper/publisher.py` | Uploads to YouTube with scheduling and spaced slots. Posts the comment once the video is live. |
 | learner + source-scoring | `clipper/learner.py` | Runs hourly. Pulls views and retention, ranks streamers, has Claude turn the data into new house rules and posts a Slack report. |
-| notifications | `clipper/notify.py` | Sends Slack webhook messages for new clips, uploads and the hourly status. |
+| notifications | `clipper/notify.py` | Sends Slack and/or Discord webhook messages for new clips, uploads, alerts and the hourly status. |
 
 ## Growth features
 
@@ -75,7 +75,7 @@ Open http://127.0.0.1:8000. If you expose it beyond localhost, set `DASHBOARD_PA
 | `ANTHROPIC_API_KEY` | Cuts are a heuristic window around the spike, scores come from spike strength, and nothing is learned. |
 | `TWITCH_CLIENT_ID/SECRET` | No live/offline status and **no category filtering**. Recorders keep retrying instead. |
 | `YOUTUBE_*` | Clips stay in **Ready**, and you download them yourself. |
-| `SLACK_WEBHOOK_URL` | No Slack reports. |
+| `SLACK_WEBHOOK_URL` / `DISCORD_WEBHOOK_URL` | No Slack or Discord reports. Set either or both. For Discord: channel Settings → Integrations → Webhooks → New Webhook → Copy Webhook URL. |
 | faster-whisper installed | No captions, and the moment finder has no transcript. |
 
 For a YouTube refresh token, create an OAuth client ("Desktop app") in Google Cloud. Enable YouTube Data API v3 and

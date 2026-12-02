@@ -89,7 +89,7 @@ def status():
 
     cfg_flags = {"anthropic": has_anthropic(), "twitch_api": has_twitch_api(), "youtube": has_youtube(),
                  "tiktok": _tt.configured(),
-                 "slack": bool(env("SLACK_WEBHOOK_URL")), "chat_connected": monitor.irc_connected}
+                 "slack": bool(env("SLACK_WEBHOOK_URL")), "discord": bool(env("DISCORD_WEBHOOK_URL")), "chat_connected": monitor.irc_connected}
     now = time.time()
     window = float(db.setting("spike_window_sec"))
     scores = {s["id"]: s for s in learner.source_scores()}

@@ -199,7 +199,7 @@ async function loadStatus() {
   streamers = st.streamers;
   const i = st.integrations;
   $("#integrations").innerHTML = [
-    ["Chat", i.chat_connected], ["Claude", i.anthropic], ["Twitch API", i.twitch_api], ["YouTube", i.youtube], ["TikTok", i.tiktok], ["Slack", i.slack],
+    ["Chat", i.chat_connected], ["Claude", i.anthropic], ["Twitch API", i.twitch_api], ["YouTube", i.youtube], ["TikTok", i.tiktok], ...(i.discord ? [["Discord", i.discord]] : []), ...(i.slack || !i.discord ? [["Slack", i.slack]] : []),
   ].map(([n, on]) => `<span class="pill ${on ? "on" : "off"}" title="${on ? "connected" : "not configured"}">${on ? "●" : "○"} ${n}</span>`).join("");
   const ready = st.counts.ready || 0;
   $("#ready-badge").textContent = ready;
