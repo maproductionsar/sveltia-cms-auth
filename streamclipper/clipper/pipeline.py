@@ -369,5 +369,8 @@ class Pipeline:
         if has_tiktok() and db.setting("tiktok_with_youtube") and not clip.get("tiktok_publish_id"):
             from . import tiktok
 
-            if tiktok.configured():
+            if time.time() < tiktok.blocked_until():  # TikTok inbox full: skip auto-sends for a while
+                db.log(f"clip #{cid}: not sent to TikTok - your TikTok inbox is full (post or delete the drafts there)",
+                       "warn", clip["channel"])
+            elif tiktok.configured():
                 asyncio.create_task(self.send_to_tiktok(cid))

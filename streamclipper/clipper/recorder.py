@@ -22,6 +22,30 @@ def _seg_start(path: Path) -> float:
     return datetime.strptime(path.stem, TS_FMT).timestamp()
 
 
+def _seg_duration(path: Path) -> float:
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                             capture_output=True, text=True, timeout=15).stdout.strip()
+        return float(out) if out and out != "N/A" else float(SEGMENT_SEC)
+    except (ValueError, subprocess.SubprocessError):
+        return float(SEGMENT_SEC)
+
+
+def _video_offset(segs: list[tuple[float, Path]], around_ts: float) -> float:
+    """Where `around_ts` (wall clock) lands in the stitched video. Segments are named by wall clock, but
+    Twitch ad breaks (skipped by streamlink) and stalls leave gaps, so wall-clock distance overstates video
+    time - which used to put the moment past the end of the recording."""
+    pos = 0.0
+    for start, path in segs:
+        dur = _seg_duration(path)
+        if around_ts < start:  # moment fell in a gap: use where the video resumes
+            return pos
+        if around_ts < start + dur:
+            return pos + (around_ts - start)
+        pos += dur
+    return max(0.0, pos - 1.0)
+
+
 class Recorder:
     def __init__(self, channel: str, platform: str = "twitch"):
         self.channel = channel
@@ -133,4 +157,4 @@ class Recorder:
             check=True,
         )
         concat.unlink(missing_ok=True)
-        return dest, max(0.0, around_ts - segs[0][0])
+        return dest, await asyncio.to_thread(_video_offset, segs, around_ts)

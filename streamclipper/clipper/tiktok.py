@@ -53,6 +53,27 @@ def _refresh_token() -> str | None:
     return env_tok or db_tok
 
 
+HINTS = {
+    "spam_risk_too_many_pending_share": "your TikTok inbox is full - TikTok only allows a few unposted clips waiting "
+                                        "at once. Post or delete the drafts in the TikTok app, then send again. "
+                                        "Automatic sends pause for 12 hours.",
+    "spam_risk_too_many_posts": "TikTok's daily posting limit for this account is reached - try again tomorrow.",
+    "spam_risk_user_banned_from_posting": "TikTok has blocked this account from posting for now.",
+    "rate_limit_exceeded": "too many requests to TikTok - try again in a minute.",
+}
+FULL_CODES = ("spam_risk_too_many_pending_share", "spam_risk_too_many_posts")
+
+
+def blocked_until() -> float:
+    row = db.one("SELECT value FROM settings WHERE key='_tiktok_blocked_until'")
+    return float(row["value"]) if row else 0.0
+
+
+def _block(hours: float) -> None:
+    db.ex("INSERT INTO settings(key, value) VALUES('_tiktok_blocked_until', ?) "
+          "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(time.time() + hours * 3600),))
+
+
 def _check(r: httpx.Response, what: str) -> dict:
     try:
         body = r.json()
@@ -66,7 +87,9 @@ def _check(r: httpx.Response, what: str) -> dict:
 
         if code in ("access_token_invalid", "invalid_grant", "scope_not_authorized", "invalid_client"):
             health.failure("tiktok", f"{msg} - run: .venv/bin/python mac/tiktok_auth.py")
-        raise TikTokError(f"{what} failed ({r.status_code} {code or ''}): {msg}")
+        if code in FULL_CODES:
+            _block(12)
+        raise TikTokError(f"{what} failed ({r.status_code} {code or ''}): {HINTS.get(code) or msg}")
     return body
 
 

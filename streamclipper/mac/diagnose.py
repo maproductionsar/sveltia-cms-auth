@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-SECRETISH = re.compile(r"(https?://\S+|[A-Za-z0-9_\-]{32,}|(?i:(token|key|secret|password)\s*[=:]\s*\S+))")
+SECRETISH = re.compile(r"(https?://\S+|(?=[A-Za-z_\-]*\d)[A-Za-z0-9_\-]{32,}|(?i:(token|key|secret|password)\s*[=:]\s*\S+))")
 
 
 def clean(text) -> str:
