@@ -500,6 +500,8 @@ async function loadClips() {
         <div class="small muted">${esc(sc.summary)}</div>` : sc.overall != null ? `<div class="scores"><span><b>${sc.overall}</b>/10</span><span>hook ${sc.hook}</span><span>retention ${sc.retention}</span><span>share ${sc.shareability}</span><span>cut ${sc.cut_quality}</span></div>
         <div class="small muted">${esc(sc.summary)}</div>` : ""}
       ${c.error ? `<div class="err">${esc(c.error)}</div>` : ""}
+      ${["ready", "draft", "scheduled"].includes(c.status) ? `<div class="small comment-line">💬 ${c.comment ? esc(c.comment) : `<span class="muted">no comment - uses your fallback</span>`}
+        <button class="ghost tiny" data-act="comment" title="Edit the comment posted under this Short">edit</button></div>` : ""}
       ${c.fixes?.length ? `<details><summary>critic history (${c.fixes.length})</summary><div class="small">${c.fixes.map((f) =>
           `<div>#${f.attempt}: ${f.score ?? "-"} ${esc((f.fixes || []).join("; "))} ${esc((f.quality_gate || []).join("; "))}</div>`).join("")}</div></details>` : ""}
       ${c.youtube_id ? `<div class="small"><a href="https://youtube.com/shorts/${c.youtube_id}" target="_blank" rel="noopener">YouTube ↗</a>
@@ -594,6 +596,11 @@ $("#clips").addEventListener("click", async (e) => {
       toast(r.rerendered ? "Re-editing without the critic's veto…" : "Moved to Ready - schedule or post it when you like");
     }
     if (act === "delete" && confirm("Delete this clip and its files?")) await api(`/api/clips/${id}`, { method: "DELETE" });
+    if (act === "comment") {
+      const c = await api(`/api/clips/${id}`);
+      const comment = prompt("Comment posted under the Short when it goes live (blank = use the fallback)", c.comment || "");
+      if (comment !== null) await api(`/api/clips/${id}`, { method: "PATCH", body: { comment: comment.trim() } });
+    }
     if (act === "edit") {
       const c = await api(`/api/clips/${id}`);
       const title = prompt("Title", c.title || "");
@@ -843,7 +850,8 @@ const SETTINGS_HELP = {
   auto_publish: ["Auto-publish", "Off = you approve every clip from the Clips tab"],
   schedule_gap_min: ["Minutes between uploads", ""],
   global_categories: ["Default categories", "Used for streamers with no categories set; blank = anything"],
-  pinned_comment: ["Comment to post", "Posted once the video is live (pin it in YouTube Studio)"],
+  ai_comment: ["Write a comment for each clip", "The AI writes a comment about what happens in that clip (same call as the title, no extra credits). Edit it with 💬 on a clip card."],
+  pinned_comment: ["Fallback comment", "Used when a clip has no comment of its own (or the switch above is off). Blank = no comment. Posted once the video is live; pin it in YouTube Studio."],
   max_parallel_jobs: ["Parallel edit jobs", "Raise if you have a strong CPU/GPU"],
   pause_hours: ["Pause everything during", "Times to stop watching, recording and editing completely, e.g. 09:00-17:00 or 01:00-07:00, 12:00-13:00. Blank = never. Moments during these times are missed."],
   work_hours: ["Editing hours", "When heavy editing may run, e.g. 23:00-09:00, 12:00-13:00. Blank = any time. Recording continues outside these hours."],

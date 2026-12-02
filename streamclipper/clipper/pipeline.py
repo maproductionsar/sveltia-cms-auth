@@ -197,7 +197,7 @@ class Pipeline:
         if not force and floor > 0 and m.predicted_score < floor:
             # weak moment: skip the heavy part (editing + critic) - saves CPU time and AI credits
             db.update_clip(cid, status="rejected", stage=None, start=m.start, end=m.end, title=m.title,
-                           alt_title=m.alt_title, hook=m.hook_text, description=m.description,
+                           alt_title=m.alt_title, hook=m.hook_text, description=m.description, comment=m.comment,
                            scores={"overall": m.predicted_score, "predicted": True,
                                    "summary": f"Predicted before editing: {m.reason}"},
                            error=f"predicted {m.predicted_score:g}/10 - below your {floor:g} minimum, so it wasn't edited")
@@ -211,7 +211,7 @@ class Pipeline:
         for attempt in range(1, int(cfg["max_attempts"]) + 1):
             db.update_clip(cid, stage=f"editing (attempt {attempt})", start=start, end=end, title=title,
                            hook=m.hook_text, description=m.description, attempts=attempt,
-                           alt_title=m.alt_title)
+                           alt_title=m.alt_title, comment=m.comment)
             out = CLIPS_DIR / str(cid) / f"short_v{attempt}.mp4"
             editor.render(src, out, start, end, streamer.get("cam"), tr["words"], m.punchline_at, m.hook_text)
             timing.remember_cut(cid, start, end, offsets)

@@ -149,3 +149,5 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .sched-pop .sched-custom { display: flex; gap: 6px; align-items: center; }
 .sched-pop .sched-custom input, .sched-pop .sched-custom select { flex: 1; min-width: 0; }
 .sched-pop .sched-custom input[type=number] { max-width: 70px; }
+.comment-line { margin: 4px 0; }
+.comment-line button.tiny { padding: 1px 8px; font-size: 12px; margin-left: 4px; }

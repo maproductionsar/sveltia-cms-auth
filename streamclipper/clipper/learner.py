@@ -36,7 +36,9 @@ async def tick(force: bool = False) -> None:
         db.update_clip(c["id"], status="published", published_at=c["publish_at"])
         if has_youtube() and c["youtube_id"]:
             try:
-                await asyncio.to_thread(publisher.post_comment, c["youtube_id"], db.setting("pinned_comment"))
+                text = ((c["comment"] or "").strip() if db.setting("ai_comment") else "") or db.setting("pinned_comment")
+                if text:
+                    await asyncio.to_thread(publisher.post_comment, c["youtube_id"], text[:500])
             except Exception as exc:  # noqa: BLE001
                 db.log(f"comment on clip #{c['id']} failed: {exc!r}", "warn")
 

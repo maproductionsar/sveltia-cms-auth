@@ -121,7 +121,7 @@ with _lock:
         _conn.execute("UPDATE clips SET made_at = updated_at WHERE output_path IS NOT NULL")
     if "alt_title" not in _cols:
         _conn.execute("ALTER TABLE clips ADD COLUMN alt_title TEXT")
-    for _col in ("tiktok_publish_id TEXT", "tiktok_status TEXT", "tiktok_at REAL"):
+    for _col in ("tiktok_publish_id TEXT", "tiktok_status TEXT", "tiktok_at REAL", "comment TEXT"):
         if _col.split()[0] not in _cols:
             _conn.execute(f"ALTER TABLE clips ADD COLUMN {_col}")
     if "starred" not in _cols:

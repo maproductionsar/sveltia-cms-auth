@@ -37,6 +37,7 @@ dashboard (add/remove streamers, categories, cam box, approve)  ◀── qualit
 | **Branding** | Corner watermark (logo + @handle), caption colours, and a "Follow for more" end card. Live preview and logo upload are in Settings. | No |
 | **Weekly Best-of** | Sunday 6 PM ET by default: a landscape countdown of the week's top clips with intro/outro, rank labels, timestamps and streamer credits. You approve it before upload. | No |
 | **Smart posting times** | Schedules uploads into your best hours, learned from your views, with 12/3/6/9 PM ET as the starting guess. | No |
+| **Clip-specific comments** | The moment finder writes a comment about what happens in each clip (a question or hot take that gets replies), posted when the Short goes live. Edit it with 💬 on the clip card. Settings → Fallback comment is used for clips without one. | No (same call) |
 | **Title testing** | Each clip gets an alternative title. Underperforming Shorts get it after a day, and the better title is kept. | No (same call) |
 | **Streamer discovery** | Suggests live streamers in categories that work for you, ranked, with Add/Dismiss on the Streamers tab. | No |
 | **Storage cleanup** | Hourly removal of old recordings, rejected clips and superseded versions, plus emergency cleanup when disk is low. Clips waiting for you are never touched. | No |

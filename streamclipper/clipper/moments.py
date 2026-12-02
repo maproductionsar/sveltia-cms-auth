@@ -77,6 +77,10 @@ class Moment(BaseModel):
     alt_title: str = Field(description="A second title from a clearly different angle (for A/B testing), max 70 chars")
     hook_text: str = Field(description="2-6 word on-screen hook shown in the first 2 seconds")
     description: str = Field(description="1-2 sentence description, credit the streamer, add 3-5 relevant hashtags")
+    comment: str = Field(description=(
+        "The channel's first comment under the Short, specific to what happens in THIS clip: a question or hot take "
+        "that makes viewers want to reply (e.g. what they'd have done, who was wrong, a prediction, rate the play). "
+        "Casual, max 120 chars, at most one emoji, no hashtags, no links, don't repeat the title."))
 
 
 def pad(start: float, end: float, cfg: dict, duration: float) -> tuple[float, float]:
@@ -153,7 +157,7 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
         return Moment(worth_clipping=True, reason=reason, start=s, end=e, punchline_at=max(s, spike_offset - 3),
                       predicted_score=round(guess, 1),
                       title=f"{name} can't believe this 💀", alt_title=f"Nobody expected this from {name}",
-                      hook_text="Wait for it...",
+                      hook_text="Wait for it...", comment="",
                       description=f"{name} live{(' playing ' + trigger['category']) if trigger.get('category') else ''}. "
                                   "#shorts #stream #clips")
 

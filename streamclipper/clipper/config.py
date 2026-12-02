@@ -112,7 +112,8 @@ DEFAULT_SETTINGS = {
     "draft_retry_minutes": 60,  # while YouTube refuses (upload limit), wait this long between tries
     "title_testing": True,  # swap an underperforming Short's title after a day, keep whichever does better  # schedule into the hours your clips do best (see the Schedule tab)
     "global_categories": "",  # comma list; empty = any game/category
-    "pinned_comment": "Who did it best? 👇",
+    "pinned_comment": "Who did it best? 👇",  # fallback when a clip has no comment of its own
+    "ai_comment": True,  # the moment finder writes a comment about each clip (same AI call, no extra cost)
     "max_parallel_jobs": 1,
     "pause_mode": "running",  # running | editing (queue edits, keep recording) | all (stop everything)
     "work_hours": "",

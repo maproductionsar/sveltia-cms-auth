@@ -371,7 +371,7 @@ def clip_video(cid: int):
 
 @app.patch("/api/clips/{cid}")
 def edit_clip(cid: int, body: dict):
-    allowed = {k: v for k, v in body.items() if k in ("title", "description")}
+    allowed = {k: v for k, v in body.items() if k in ("title", "description", "comment")}
     before = db.get_clip(cid)
     if before and "title" in allowed and (allowed["title"] or "").strip() and allowed["title"] != before.get("title"):
         decisions.record(before, "retitle", {"old": before.get("title"), "new": allowed["title"]})
