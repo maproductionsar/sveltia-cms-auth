@@ -55,6 +55,103 @@ def _frame(clip: dict, folder: Path) -> Path | None:
     return out if r.returncode == 0 and out.exists() else None
 
 
+# ---------- "luxe" style: metallic gold frame, gold lettering, vignette ----------
+GOLD_STOPS = [(0.0, (122, 84, 16)), (0.18, (249, 224, 139)), (0.36, (200, 150, 46)), (0.52, (255, 244, 194)),
+              (0.70, (184, 134, 36)), (0.86, (243, 213, 122)), (1.0, (138, 96, 22))]  # brushed-gold bands
+TEXT_GOLD = [(0.0, (255, 246, 205)), (0.45, (247, 214, 118)), (0.55, (222, 170, 58)), (1.0, (160, 110, 26))]
+
+
+def _ramp(stops, t):
+    import numpy as np
+
+    xs = [s for s, _ in stops]
+    return np.stack([np.interp(t, xs, [c[i] for _, c in stops]) for i in range(3)], axis=-1)
+
+
+def _metal(w: int, h: int, stops=GOLD_STOPS, diagonal: bool = True):
+    """A metallic gradient image (diagonal bands, like brushed gold catching the light)."""
+    import numpy as np
+    from PIL import Image
+
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    t = ((xx / w) * 0.55 + (yy / h) * 0.45) if diagonal else yy / h
+    rgb = _ramp(stops, np.clip(t, 0, 1)).astype(np.uint8)
+    return Image.fromarray(rgb, "RGB").convert("RGBA")
+
+
+def _vignette(img, strength: int = 150):
+    import numpy as np
+    from PIL import Image
+
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    d = np.sqrt(((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / 1.42
+    a = (np.clip((d - 0.45) / 0.55, 0, 1) ** 1.6 * strength).astype(np.uint8)
+    shade = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    shade.putalpha(Image.fromarray(a, "L"))
+    img.alpha_composite(shade)
+
+
+def _gold_text(img, lines: list[str], top: int, size: int, line_h: int) -> None:
+    """Gold-gradient lettering with a dark edge and a soft drop shadow."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    font = editor._font(size)
+    stroke = max(5, size // 14)
+    mask = Image.new("L", (W, H), 0)
+    edge = Image.new("L", (W, H), 0)
+    md, ed = ImageDraw.Draw(mask), ImageDraw.Draw(edge)
+    for i, ln in enumerate(lines):
+        y = top + i * line_h + line_h // 2
+        x = (W - md.textlength(ln, font=font)) / 2
+        md.text((x, y), ln, font=font, anchor="lm", fill=255)
+        ed.text((x, y), ln, font=font, anchor="lm", fill=255, stroke_width=stroke, stroke_fill=255)
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    shadow.putalpha(edge.filter(ImageFilter.GaussianBlur(18)).point(lambda v: int(v * 0.85)))
+    img.alpha_composite(shadow, (0, 14))
+    img.paste(Image.new("RGBA", (W, H), (28, 18, 4, 255)), (0, 0), edge)  # dark bronze edge
+    gold = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    for i in range(len(lines)):  # each line gets its own top-light -> bottom-dark gold sweep
+        y0 = top + i * line_h + line_h // 2 - size // 2
+        gold.paste(_metal(W, size, TEXT_GOLD, diagonal=False), (0, y0))
+    img.paste(gold, (0, 0), mask)
+
+
+def _luxe_tag(img, name: str) -> None:
+    from PIL import ImageDraw
+
+    draw = ImageDraw.Draw(img)
+    label = " ".join(name.upper())  # letter-spaced small caps look
+    font = editor._font(40)
+    tw = draw.textlength(label, font=font)
+    x0, y0, h = 74, 92, 82
+    draw.rounded_rectangle([x0, y0, x0 + tw + 64, y0 + h], radius=h // 2, fill=(8, 6, 2, 215))
+    ring = _metal(int(tw + 64), h)
+    from PIL import Image
+
+    m = Image.new("L", ring.size, 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, ring.width - 1, h - 1], radius=h // 2, outline=255, width=4)
+    img.paste(ring, (x0, y0), m)
+    tm = Image.new("L", ring.size, 0)
+    ImageDraw.Draw(tm).text((32, h // 2), label, font=font, anchor="lm", fill=255)
+    img.paste(_metal(ring.width, h, TEXT_GOLD, diagonal=False), (x0, y0), tm)
+
+
+def _luxe_border(img) -> None:
+    """Thick brushed-gold frame, a hairline black gap, then a thin inner gold line."""
+    from PIL import Image, ImageDraw
+
+    gold = _metal(W, H)
+    outer, gap, inner = 30, 8, 5
+    m = Image.new("L", (W, H), 255)
+    ImageDraw.Draw(m).rounded_rectangle([outer, outer, W - outer, H - outer], radius=44, fill=0)
+    img.paste(gold, (0, 0), m)
+    ImageDraw.Draw(img).rounded_rectangle([outer, outer, W - outer, H - outer], radius=44, outline=(10, 7, 2, 255), width=gap)
+    m2 = Image.new("L", (W, H), 0)
+    o = outer + gap
+    ImageDraw.Draw(m2).rounded_rectangle([o, o, W - o, H - o], radius=38, outline=255, width=inner)
+    img.paste(gold, (0, 0), m2)
+
+
 def _wrap(draw, text: str, size: int, max_w: int) -> list[str]:
     font = editor._font(size)
     lines, cur = [], ""
@@ -82,6 +179,9 @@ def make(clip: dict) -> Path | None:
     if not frame:
         return None
     img = Image.open(frame).convert("RGBA").resize((W, H))
+    luxe = cfg.get("cover_style", "luxe") == "luxe"
+    if luxe:
+        _vignette(img)
 
     # text: the hook (fallback: title), huge, on a soft dark band so it reads at thumbnail size
     text = (clip.get("hook") or clip.get("title") or "").upper().replace("#SHORTS", "").strip()
@@ -102,10 +202,13 @@ def make(clip: dict) -> Path | None:
         for i in reversed(range(60)):  # feathered band: widest + faintest first, darkest in the middle
             bd.rectangle([0, top - 40 - i, W, top + len(lines) * line_h + 40 + i], fill=(0, 0, 0, int(140 * (1 - i / 60))))
         img.alpha_composite(band)
-        draw = ImageDraw.Draw(img)
-        for i, ln in enumerate(lines):
-            colour = b["hi"] if i % 2 == 0 else b["text"]
-            editor._draw_line(draw, [(ln, colour)], top + i * line_h + line_h // 2, size, max(6, size // 11))
+        if luxe:
+            _gold_text(img, lines, top, size, line_h)
+        else:
+            draw = ImageDraw.Draw(img)
+            for i, ln in enumerate(lines):
+                colour = b["hi"] if i % 2 == 0 else b["text"]
+                editor._draw_line(draw, [(ln, colour)], top + i * line_h + line_h // 2, size, max(6, size // 11))
 
     # streamer name tag, top-left (YouTube puts the view count bottom-left on the Shorts tab)
     name = ""
@@ -113,7 +216,9 @@ def make(clip: dict) -> Path | None:
         s = db.get_streamer(clip["streamer_id"]) or {}
         name = s.get("display_name") or s.get("channel") or ""
     name = name or clip.get("channel") or ""
-    if name:
+    if name and luxe:
+        _luxe_tag(img, name)
+    elif name:
         draw = ImageDraw.Draw(img)
         font = editor._font(56)
         tw = draw.textlength(name, font=font)
@@ -123,7 +228,9 @@ def make(clip: dict) -> Path | None:
 
     # gradient border
     cols = _colours(cfg.get("cover_border", ""))
-    if cols:
+    if luxe:
+        _luxe_border(img)
+    elif cols:
         c1, c2 = cols[0], cols[-1]
         grad = Image.linear_gradient("L").resize((W, H))  # top colour -> bottom colour
         border = Image.composite(Image.new("RGBA", (W, H), c2), Image.new("RGBA", (W, H), c1), grad)
