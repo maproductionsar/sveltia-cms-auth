@@ -83,7 +83,9 @@ DEFAULT_SETTINGS = {
     "caption_color": "#FFFFFF",
     "caption_highlight": "#FFF000",  # colour of the word being spoken
     "caption_emphasis": "#3DFF6E",  # colour of key words the AI picks (names, NO WAY, numbers...)
-    "caption_pop": True,  # the word being spoken pops (briefly scales up)
+    "caption_pop": True,
+    "auto_cover": True,  # make a cover for each Short and set it as the YouTube thumbnail (no AI credits)
+    "cover_border": "#FFE600,#FF8A00",  # gradient border colours, top -> bottom; blank = no border  # the word being spoken pops (briefly scales up)
     "end_card": False,  # off: Shorts loop, and an end card breaks the loop (hurts replays/retention)
     "end_card_text": "Follow for more",
     "end_card_sec": 1.2,

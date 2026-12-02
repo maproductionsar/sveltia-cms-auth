@@ -141,6 +141,37 @@ def upload_youtube(clip: dict, publish_at: float | None) -> str:
                         ["shorts", "stream", "clips", clip.get("channel") or ""], publish_at)
 
 
+def processing_status(video_id: str) -> str:
+    """'processing', 'succeeded', 'failed' or 'terminated' - a thumbnail can only be set once it's 'succeeded'."""
+    r = httpx.get("https://www.googleapis.com/youtube/v3/videos", headers=_auth(), timeout=30,
+                  params={"part": "processingDetails,status", "id": video_id})
+    _check(r, "YouTube processing check")
+    items = r.json().get("items", [])
+    if not items:
+        return "processing"  # not visible to the API yet
+    details = items[0].get("processingDetails") or {}
+    state = details.get("processingStatus")
+    if not state:  # some videos don't report processingDetails; uploadStatus 'processed' means done
+        state = "succeeded" if (items[0].get("status") or {}).get("uploadStatus") == "processed" else "processing"
+    return state
+
+
+def set_thumbnail(video_id: str, path: Path) -> None:
+    data = Path(path).read_bytes()
+    r = httpx.post("https://www.googleapis.com/upload/youtube/v3/thumbnails/set", params={"videoId": video_id},
+                   headers={**_auth(), "Content-Type": "image/jpeg"}, content=data, timeout=120)
+    if r.status_code == 403:
+        try:
+            reason = (r.json().get("error", {}).get("errors") or [{}])[0].get("reason", "")
+        except ValueError:
+            reason = ""
+        if "rateLimit" in reason or "RateLimit" in reason:
+            raise YouTubeError("YouTube cover upload: too many thumbnails set recently - try again later")
+        raise YouTubeError("YouTube won't take custom covers for this channel yet. Verify the channel at "
+                           "youtube.com/verify (phone number), then use 'Set cover' on the clip.")
+    _check(r, "YouTube cover upload")
+
+
 def update_title(video_id: str, title: str) -> None:
     """Change a video's title, keeping the rest of its snippet (YouTube requires the whole snippet)."""
     r = httpx.get("https://www.googleapis.com/youtube/v3/videos", headers=_auth(), timeout=30,

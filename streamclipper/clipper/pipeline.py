@@ -360,6 +360,10 @@ class Pipeline:
         when = time.strftime("%a %-I:%M %p", time.localtime(publish_at)) if publish_at else "now"
         db.log(f"clip #{cid} uploaded to YouTube ({vid}), goes live {when}", channel=clip["channel"])
         await slack(f":rocket: Clip #{cid} *{clip['title']}* uploaded - live {when}: https://youtube.com/shorts/{vid}")
+        if db.setting("auto_cover"):
+            from . import covers
+
+            asyncio.create_task(covers.apply(cid))  # waits for YouTube's processing, then sets the cover
         from .config import has_tiktok
 
         if has_tiktok() and db.setting("tiktok_with_youtube") and not clip.get("tiktok_publish_id"):

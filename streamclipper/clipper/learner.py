@@ -42,6 +42,14 @@ async def tick(force: bool = False) -> None:
             except Exception as exc:  # noqa: BLE001
                 db.log(f"comment on clip #{c['id']} failed: {exc!r}", "warn")
 
+    # 1b) covers still waiting on YouTube's processing (e.g. after a restart)
+    from . import covers
+
+    try:
+        await covers.retry_pending()
+    except Exception as exc:  # noqa: BLE001
+        db.log(f"cover retry failed: {exc!r}", "warn")
+
     # 2) refresh stats
     published = db.q("SELECT id, youtube_id FROM clips WHERE status='published' AND youtube_id IS NOT NULL")
     if has_youtube() and published:

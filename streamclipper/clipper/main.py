@@ -370,6 +370,36 @@ def clip_video(cid: int):
     return FileResponse(c["output_path"], media_type="video/mp4", filename=f"clip-{cid}.mp4")
 
 
+@app.get("/api/clips/{cid}/cover")
+def clip_cover(cid: int, fresh: bool = False):
+    """The cover (YouTube thumbnail) for a clip; built on first request."""
+    from . import covers
+
+    c = db.get_clip(cid)
+    if not c:
+        raise HTTPException(404)
+    path = Path(c["cover_path"]) if c.get("cover_path") else None
+    if fresh or not path or not path.exists():
+        path = covers.make(c)
+    if not path:
+        raise HTTPException(404, "no video left to make a cover from")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/clips/{cid}/cover")
+async def set_cover(cid: int):
+    """Rebuild the cover and set it on YouTube now (or as soon as YouTube finishes processing)."""
+    from . import covers
+
+    c = db.get_clip(cid)
+    if not c or not c.get("youtube_id"):
+        raise HTTPException(400, "the clip isn't on YouTube yet - its cover is set automatically after upload")
+    if not has_youtube():
+        raise HTTPException(400, "YouTube is not configured")
+    asyncio.create_task(covers.apply(cid, wait_min=20))
+    return {"ok": True}
+
+
 @app.patch("/api/clips/{cid}")
 def edit_clip(cid: int, body: dict):
     allowed = {k: v for k, v in body.items() if k in ("title", "description", "comment")}

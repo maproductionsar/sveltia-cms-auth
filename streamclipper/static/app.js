@@ -533,7 +533,7 @@ async function loadClips() {
     const hasVideo = c.output_path && !["recording"].includes(c.status);
     const when = c.status === "scheduled" ? `goes live ${stamp(c.publish_at)}` : ago(c.detected_at);
     const a = adjust[c.id];
-    const sig = JSON.stringify([c.status, c.stage, c.updated_at, c.error, c.starred, c.comment, c.title, c.tiktok_status, c.views, c.title_test,
+    const sig = JSON.stringify([c.status, c.stage, c.updated_at, c.error, c.starred, c.comment, c.title, c.tiktok_status, c.thumb_status, c.views, c.title_test,
                                 a && a.open ? [a.start, a.end, a.busy] : 0]);
     return { key: String(c.id), sig, html: `<div class="card clip" data-id="${c.id}">
       ${hasVideo ? `<video src="/api/clips/${c.id}/video?v=${c.updated_at}" controls preload="metadata" playsinline></video>`
@@ -542,6 +542,7 @@ async function loadClips() {
       <div class="small muted">#${c.id} · ${esc(c.channel)}${c.category ? " · " + esc(c.category) : ""} · ${when}${c.ai_cost ? ` · AI ${money(c.ai_cost)}` : ""}</div>
       ${c.trigger?.source === "twitch_clip" ? `<div class="small"><span class="tag">🎬 Twitch clip · ${c.trigger.views ?? "?"} views</span> ${c.trigger.clip_url ? `<a href="${esc(c.trigger.clip_url)}" target="_blank" rel="noopener">original ↗</a>` : ""}</div>` : ""}
       ${c.title_test ? (([st, nt, ot]) => `<div class="small"><span class="tag">🔁 Title test: ${st === "swapped" ? `trying "${esc(nt)}"` : st === "kept" ? `new title won` : `original title won ("${esc(ot)}")`}</span></div>`)(c.title_test.split("|")) : ""}
+      ${c.thumb_status ? `<div class="small"><span class="tag">🖼 Cover: ${c.thumb_status === "set" ? "set on YouTube" : c.thumb_status === "pending" ? "waiting for YouTube to finish processing…" : esc(c.thumb_status)}</span></div>` : ""}
       ${c.tiktok_status ? `<div class="small"><span class="tag tt">📱 TikTok: ${esc(({SEND_TO_USER_INBOX: "in your inbox - open TikTok to post", PUBLISH_COMPLETE: "posted", PROCESSING_UPLOAD: "uploading…", rendering: "preparing clean version…", uploading: "uploading…", queued: "queued…"})[c.tiktok_status] || c.tiktok_status)}</span></div>` : ""}
       <div class="small stamp">${c.made_at ? `🎬 Made ${stamp(c.made_at)}` : "🎬 Not made yet"} <span class="muted">· moment ${stamp(c.detected_at)}</span></div>
       <div style="margin:6px 0"><span class="status ${c.status}">${esc(c.status)}</span>
@@ -564,6 +565,8 @@ async function loadClips() {
         ${hasVideo && !["scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="adjust">✂ Adjust timing</button>` : ""}
         ${hasVideo && ["ready", "draft", "scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="tiktok">📱 ${c.tiktok_publish_id ? "Send to TikTok again" : "Send to TikTok"}</button>` : ""}
         ${c.tiktok_status ? `<button class="ghost" data-act="ttcaption">Copy TikTok caption</button>` : ""}
+        ${hasVideo ? `<a href="/api/clips/${c.id}/cover?fresh=1" target="_blank" rel="noopener"><button class="ghost">🖼 Cover</button></a>` : ""}
+        ${c.youtube_id ? `<button class="ghost" data-act="setcover">🖼 Set cover on YouTube</button>` : ""}
         ${hasVideo ? `<a href="/api/clips/${c.id}/video" download><button class="ghost">Download</button></a>` : ""}
         ${["failed", "rejected"].includes(c.status) ? `<button class="ghost" data-act="retry">Retry</button><button data-act="force" title="${hasVideo ? "Move to Ready anyway" : "Re-edit and skip the critic's veto"}">Force through</button>` : ""}
         <button class="ghost danger" data-act="delete">Delete</button>
@@ -628,6 +631,7 @@ $("#clips").addEventListener("click", async (e) => {
   try {
     if (act === "draft") { await api(`/api/clips/${id}/draft`, { method: "POST" }); toast("Saved to Drafts"); }
     if (act === "tiktok") { await api(`/api/clips/${id}/tiktok`, { method: "POST" }); toast("Sending a clean version to your TikTok inbox…"); }
+    if (act === "setcover") { await api(`/api/clips/${id}/cover`, { method: "POST" }); toast("Making the cover - it's set on YouTube in a minute or two"); }
     if (act === "ttcaption") {
       const { caption } = await api(`/api/clips/${id}/tiktok-caption`);
       try { await navigator.clipboard.writeText(caption); toast("Caption copied - paste it in TikTok"); }
@@ -869,6 +873,8 @@ const SETTINGS_HELP = {
   caption_highlight: ["Branding · highlighted word colour", "Hex colour, e.g. #FFF000"],
   caption_emphasis: ["Branding · key word colour", "Hex colour for the words the AI picks to stand out (names, NO WAY, numbers), e.g. #3DFF6E"],
   caption_pop: ["Branding · word pop", "The word being spoken briefly pops bigger"],
+  auto_cover: ["Covers · set a cover on YouTube", "Makes a cover (punchline frame + hook text + streamer name) and sets it as the thumbnail after upload. Shows on your channel page, search and suggested videos - never in the video. No AI credits."],
+  cover_border: ["Covers · border gradient", "Two colours, top to bottom, e.g. #FFE600,#FF8A00. Blank = no border."],
   end_card: ["Branding · end card", "A short 'follow for more' card at the end. Off by default: Shorts loop, and an end card breaks the loop, which hurts replays"],
   end_card_text: ["Branding · end card text", "Emoji may not show up - plain text works best"],
   end_card_sec: ["Branding · end card length (sec)", "0.5 to 3"],
