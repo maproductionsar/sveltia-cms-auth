@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b1033"/><stop offset="1" stop-color="#3b0f3a"/>
+    </linearGradient>
+    <linearGradient id="fg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472b6"/>
+    </linearGradient>
+    <clipPath id="top"><polygon points="0,0 1024,0 1024,450 0,590"/></clipPath>
+    <clipPath id="bot"><polygon points="0,590 1024,450 1024,1024 0,1024"/></clipPath>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <!-- vertical 9:16 frame corners: "made for Shorts / TikTok" -->
+  <g fill="none" stroke="#ffd60a" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M300 300 V220 H380"/><path d="M644 220 H724 V300"/>
+    <path d="M724 724 V804 H644"/><path d="M380 804 H300 V724"/>
+  </g>
+  <!-- play button sliced in two: the clip -->
+  <g fill="url(#fg)" transform="translate(-14,0)">
+    <path clip-path="url(#top)" transform="translate(-12,-18)" d="M420 330 Q420 300 447 315 L655 494 Q680 512 655 530 L447 709 Q420 724 420 694 Z"/>
+    <path clip-path="url(#bot)" transform="translate(12,18)" d="M420 330 Q420 300 447 315 L655 494 Q680 512 655 530 L447 709 Q420 724 420 694 Z"/>
+  </g>
+  <circle cx="676" cy="300" r="26" fill="#ff3b3b"/>
+</svg>
