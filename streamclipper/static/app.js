@@ -534,7 +534,7 @@ async function loadClips() {
     const when = c.status === "scheduled" ? `goes live ${stamp(c.publish_at)}` : ago(c.detected_at);
     const a = adjust[c.id];
     const sig = JSON.stringify([c.status, c.stage, c.updated_at, c.error, c.starred, c.comment, c.title, c.tiktok_status, c.thumb_status, c.views, c.title_test,
-                                a && a.open ? [a.start, a.end, a.busy] : 0]);
+                                a && a.open ? [a.start, a.end, a.busy] : 0, capEdit[c.id] ? [capEdit[c.id].busy, Object.keys(capEdit[c.id].fixes || {}).length] : 0]);
     return { key: String(c.id), sig, html: `<div class="card clip" data-id="${c.id}">
       ${hasVideo ? `<video src="/api/clips/${c.id}/video?v=${c.updated_at}" controls preload="metadata" playsinline></video>`
                  : `<div class="novideo">${esc(c.stage || c.status)}…</div>`}
@@ -562,7 +562,7 @@ async function loadClips() {
         ${c.status === "ready" ? `<button data-act="draft">Save to Drafts</button>` : ""}
         ${c.status === "draft" ? `<button class="primary" data-act="approve">🗓 Schedule</button><button data-act="approve-now">🚀 Try to post now</button><button class="ghost" data-act="undraft">Back to Ready</button>` : ""}
         ${c.status === "ready" ? `<button class="primary" data-act="approve">🗓 Schedule</button><button data-act="approve-now">Post now</button><button class="ghost" data-act="edit">Edit title</button><button class="ghost danger" data-act="reject">Reject</button>` : ""}
-        ${hasVideo && !["scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="adjust">✂ Adjust timing</button>` : ""}
+        ${hasVideo && !["scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="adjust">✂ Adjust timing</button><button class="ghost" data-act="captions">✏️ Edit captions</button>` : ""}
         ${hasVideo && ["ready", "draft", "scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="tiktok">📱 ${c.tiktok_publish_id ? "Send to TikTok again" : "Send to TikTok"}</button>` : ""}
         ${c.tiktok_status ? `<button class="ghost" data-act="ttcaption">Copy TikTok caption</button>` : ""}
         ${hasVideo ? `<a href="/api/clips/${c.id}/cover?fresh=1" target="_blank" rel="noopener"><button class="ghost">🖼 Cover</button></a>` : ""}
@@ -570,9 +570,71 @@ async function loadClips() {
         ${hasVideo ? `<a href="/api/clips/${c.id}/video" download><button class="ghost">Download</button></a>` : ""}
         ${["failed", "rejected"].includes(c.status) ? `<button class="ghost" data-act="retry">Retry</button><button data-act="force" title="${hasVideo ? "Move to Ready anyway" : "Re-edit and skip the critic's veto"}">Force through</button>` : ""}
         <button class="ghost danger" data-act="delete">Delete</button>
-      </div>${adjustPanel(c.id)}</div>` };
+      </div>${adjustPanel(c.id)}${capPanel(c.id)}</div>` };
   }));
 }
+
+// ---- per-clip caption editing (fix spelling, re-render, no AI) ----
+const capEdit = {}; // clipId -> {open, groups:[{id,text,orig}], hook, origHook, fixes, remember, busy}
+function capPanel(id) {
+  const s = capEdit[id];
+  if (!s || !s.open) return "";
+  const changed = s.hook !== s.origHook || s.groups.some((g) => g.text !== g.orig);
+  const fixes = Object.entries(s.fixes || {});
+  return `<div class="adjust capedit">
+    <div class="small muted">Fix any caption line, then re-render. Timing stays the same. Clear a line to drop it.</div>
+    <label class="small">Hook (top text)<input class="cap-in" data-cap="hook" value="${esc(s.hook)}" maxlength="80"></label>
+    <div class="cap-lines">${s.groups.map((g, i) => `<input class="cap-in${g.text !== g.orig ? " edited" : ""}" data-cap="${i}" value="${esc(g.text)}" autocapitalize="off" spellcheck="true">`).join("")}</div>
+    <label class="small cap-remember"><input type="checkbox" data-cap="remember" ${s.remember ? "checked" : ""}> Remember word fixes for future clips (e.g. streamer names)</label>
+    ${fixes.length ? `<div class="small muted">Remembered: ${fixes.map(([k, v]) => `<span class="tag">${esc(k)} → ${esc(v)} <button class="ghost tiny" data-act="capforget" data-word="${esc(k)}" title="Forget">×</button></span>`).join(" ")}</div>` : ""}
+    <div class="adj-foot">
+      <button class="ghost" data-act="capclose">Cancel</button>
+      <button class="primary" data-act="capsave" ${changed && !s.busy ? "" : "disabled"}>${s.busy ? "Re-rendering…" : "Save & re-render (no AI credits)"}</button></div>
+  </div>`;
+}
+async function toggleCaptions(id) {
+  if (capEdit[id]?.open) { delete capEdit[id]; clipSig = ""; return loadClips(); }
+  const r = await api(`/api/clips/${id}/captions`);
+  capEdit[id] = { open: true, groups: r.groups.map((g) => ({ ...g, orig: g.text })), hook: r.hook, origHook: r.hook,
+                  fixes: r.fixes, remember: true };
+  clipSig = ""; loadClips();
+}
+async function captionAction(id, b) {
+  const s = capEdit[id];
+  if (b.dataset.act === "capclose") { delete capEdit[id]; clipSig = ""; return loadClips(); }
+  if (b.dataset.act === "capforget") {
+    const r = await api(`/api/caption-fixes/${encodeURIComponent(b.dataset.word)}`, { method: "DELETE" });
+    if (s) s.fixes = r.fixes;
+    toast("Forgotten"); clipSig = ""; return loadClips();
+  }
+  if (b.dataset.act === "capsave" && s) {
+    s.busy = true; clipSig = ""; loadClips();
+    try {
+      const r = await api(`/api/clips/${id}/captions`, { method: "POST", body: {
+        groups: s.groups.filter((g) => g.text !== g.orig).map((g) => ({ id: g.id, text: g.text })),
+        hook: s.hook, remember: s.remember } });
+      const n = Object.keys(r.learned || {}).length;
+      toast(r.changed || s.hook !== s.origHook ? `Re-rendering with your captions${n ? ` - remembered ${n} fix${n > 1 ? "es" : ""} for future clips` : ""}` : "Nothing changed");
+      delete capEdit[id];
+    } catch { s.busy = false; }
+    clipSig = ""; loadClips();
+  }
+}
+$("#clips").addEventListener("input", (e) => {  // keep typed text safe if the card refreshes
+  const el = e.target.closest("[data-cap]"); if (!el) return;
+  const s = capEdit[el.closest(".clip").dataset.id]; if (!s) return;
+  const k = el.dataset.cap;
+  if (k === "hook") s.hook = el.value;
+  else if (k === "remember") s.remember = el.checked;
+  else s.groups[+k].text = el.value;
+  el.classList.toggle("edited", k !== "hook" && k !== "remember" && s.groups[+k].text !== s.groups[+k].orig);
+  const save = el.closest(".capedit").querySelector('[data-act="capsave"]');
+  if (save && !s.busy) save.disabled = !(s.hook !== s.origHook || s.groups.some((g) => g.text !== g.orig));
+});
+$("#clips").addEventListener("change", (e) => {
+  const el = e.target.closest('[data-cap="remember"]'); if (!el) return;
+  const s = capEdit[el.closest(".clip").dataset.id]; if (s) s.remember = el.checked;
+});
 
 // ---- per-clip timing adjust (re-render only, no AI) ----
 const adjust = {}; // clipId -> {open, start, end, dur, orig: {start, end}, busy}
@@ -625,6 +687,8 @@ $("#clips").addEventListener("click", async (e) => {
   const id = b.closest(".clip").dataset.id;
   const act = b.dataset.act;
   if (act === "adjust") { await toggleAdjust(+id); return; }
+  if (act === "captions") { await toggleCaptions(+id); return; }
+  if (["capsave", "capclose", "capforget"].includes(act)) { await captionAction(+id, b); return; }
   if (act === "approve") { openSchedule(+id, b); return; }
   if (act === "nudge" || act === "recut" || act === "reset") { await adjustAction(+id, b); return; }
   b.disabled = true;

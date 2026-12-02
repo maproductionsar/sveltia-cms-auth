@@ -135,17 +135,49 @@ def _font(size: int):
     return _fonts[size]
 
 
-def caption_events(words: list[dict], start: float, end: float) -> list[tuple[float, float, list[tuple[str, tuple]]]]:
-    """Word groups of up to 3, current word highlighted: [(t0, t1, [(word, colour), ...]), ...]."""
-    clip_words = [w for w in words if w["e"] > start and w["s"] < end and w["w"]]
+def caption_groups(words: list[dict], start: float, end: float) -> list[list[int]]:
+    """The on-screen caption lines: indexes into `words`, up to 3 words each, split at punctuation."""
     groups, cur = [], []
-    for w in clip_words:
-        cur.append(w)
+    for i, w in enumerate(words):
+        if not (w["e"] > start and w["s"] < end and w["w"]):
+            continue
+        cur.append(i)
         if len(cur) == 3 or w["w"].endswith((".", "?", "!", ",")):
             groups.append(cur)
             cur = []
     if cur:
         groups.append(cur)
+    return groups
+
+
+def caption_fixes() -> dict:
+    """Spelling fixes you've taught it (e.g. 'hutch mf' names Whisper gets wrong), applied to every clip."""
+    import json
+
+    row = db.one("SELECT value FROM settings WHERE key='_caption_fixes'")
+    try:
+        return json.loads(row["value"]) if row else {}
+    except ValueError:
+        return {}
+
+
+def apply_fixes(words: list[dict]) -> list[dict]:
+    fixes = caption_fixes()
+    if not fixes:
+        return words
+    out = []
+    for w in words:
+        key = _norm(w["w"])
+        if key in fixes:
+            tail = w["w"][len(w["w"].rstrip(".,!?;:")):]  # keep the original punctuation
+            w = {**w, "w": fixes[key] + tail}
+        out.append(w)
+    return out
+
+
+def caption_events(words: list[dict], start: float, end: float) -> list[tuple[float, float, list[tuple[str, tuple]]]]:
+    """Word groups of up to 3, current word highlighted: [(t0, t1, [(word, colour), ...]), ...]."""
+    groups = [[words[i] for i in g] for g in caption_groups(words, start, end)]
     events = []
     for g in groups:
         for i, w in enumerate(g):
@@ -321,6 +353,7 @@ def render(source: Path, out: Path, start: float, end: float, cam: dict | None, 
     out.parent.mkdir(parents=True, exist_ok=True)
     # The caption track is referenced relative to the clip folder (ffmpeg runs there), so paths with
     # spaces/colons/quotes such as "/Volumes/T7 Blue/..." never reach ffmpeg's filter parser.
+    words = apply_fixes(words)
     track = write_caption_track(out.parent, words, start, end, hook, caption_y, branded, emphasis)
     ec = end_card_seconds() if branded else 0.0
     hold = f"[stk]tpad=stop_mode=clone:stop_duration={ec:.2f}[stk2];" if ec else "[stk]null[stk2];"

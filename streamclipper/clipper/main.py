@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import difflib
 import json
 import secrets
 import tempfile
@@ -14,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import compilation, db, decisions, discovery, drafts, health, learner, schedule, timing, twitch_clips
+from . import compilation, db, decisions, discovery, drafts, editor, health, learner, schedule, timing, twitch_clips
 from .config import ROOT, env, has_anthropic, has_twitch_api, has_youtube
 from .monitor import Monitor
 from .pipeline import Pipeline
@@ -578,6 +579,110 @@ async def recut(cid: int, body: RecutIn):
 
     asyncio.create_task(run())
     return {"ok": True}
+
+
+def _editable_transcript(c: dict | None) -> dict:
+    if not c:
+        raise HTTPException(404)
+    tr = c.get("transcript") if isinstance(c.get("transcript"), dict) else None
+    if not tr or not tr.get("words"):
+        raise HTTPException(400, "this clip has no captions (no speech was transcribed)")
+    return tr
+
+
+@app.get("/api/clips/{cid}/captions")
+def get_captions(cid: int):
+    c = db.get_clip(cid)
+    tr = _editable_transcript(c)
+    words = editor.apply_fixes(tr["words"])  # show what's actually on screen
+    groups = editor.caption_groups(words, float(c["start"] or 0), float(c["end"] or 0))
+    return {"groups": [{"id": ",".join(map(str, g)), "text": " ".join(words[i]["w"] for i in g)} for g in groups],
+            "hook": c.get("hook") or "", "fixes": editor.caption_fixes()}
+
+
+class CaptionsIn(BaseModel):
+    groups: list[dict]
+    hook: str | None = None
+    remember: bool = True
+
+
+@app.post("/api/clips/{cid}/captions")
+async def save_captions(cid: int, body: CaptionsIn):
+    """Your corrected caption lines replace the transcript words (timing is kept); then re-render. No AI."""
+    c = db.get_clip(cid)
+    tr = _editable_transcript(c)
+    if c["status"] in ("processing", "recording", "queued"):
+        raise HTTPException(409, "this clip is busy - try again when it's finished")
+    if c["status"] in ("scheduled", "published"):
+        raise HTTPException(400, "this clip is already on YouTube; editing it here won't change the upload")
+    if not c.get("source_path") or not Path(c["source_path"]).exists():
+        raise HTTPException(400, "the original recording for this clip is gone")
+    words = [dict(w) for w in editor.apply_fixes(tr["words"])]
+    fixes = editor.caption_fixes()
+    learned = {}
+    edits = []
+    for g in body.groups:
+        try:
+            idx = [int(x) for x in str(g.get("id", "")).split(",") if x != ""]
+        except ValueError:
+            continue
+        if not idx or any(i < 0 or i >= len(words) for i in idx):
+            continue
+        new = " ".join(str(g.get("text") or "").split())[:200]
+        old = " ".join(words[i]["w"] for i in idx)
+        if new != old:
+            edits.append((idx, new))
+    for idx, new in sorted(edits, key=lambda e: e[0][0], reverse=True):  # back to front keeps indexes valid
+        olds = [words[i] for i in idx]
+        tokens = new.split()
+        if body.remember and len(tokens) == len(olds):
+            for o, n in zip(olds, tokens):
+                ko, kn = editor._norm(o["w"]), editor._norm(n)
+                # only real spelling fixes: 3+ letters, and the new word resembles the old one
+                # (so fixing a line like "f just said" -> "HutchMF just said" doesn't turn every "f" into a name)
+                if ko and kn and ko != kn and len(ko) >= 3 and difflib.SequenceMatcher(None, ko, kn).ratio() >= 0.5:
+                    learned[ko] = n.rstrip(".,!?;:")
+        s, e = olds[0]["s"], olds[-1]["e"]
+        total = sum(max(1, len(t)) for t in tokens) or 1
+        repl, t = [], s
+        for tok in tokens:  # spread the line's time across the new words by length
+            d = (e - s) * max(1, len(tok)) / total
+            repl.append({"w": tok, "s": round(t, 2), "e": round(t + d, 2)})
+            t += d
+        words[idx[0]:idx[-1] + 1] = repl
+    if learned:
+        fixes.update(learned)
+        db.ex("INSERT INTO settings(key, value) VALUES('_caption_fixes', ?) "
+              "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(fixes),))
+    changes = {"transcript": {**tr, "words": words}}
+    if body.hook is not None:
+        changes["hook"] = " ".join(body.hook.split())[:80]
+    if not edits and changes.get("hook", c.get("hook")) == c.get("hook"):
+        return {"ok": True, "changed": 0}
+    prev_status = c["status"]
+    db.update_clip(cid, **changes, status="processing", stage="re-rendering with your captions", error=None)
+    start, end = float(c["start"] or 0), float(c["end"] or 0)
+
+    async def run() -> None:
+        try:
+            await asyncio.to_thread(pipeline.recut_sync, cid, start, end)
+            if prev_status != "ready":
+                db.update_clip(cid, status=prev_status)  # a draft stays a draft, etc.
+            db.log(f"clip #{cid}: captions edited by you ({len(edits)} line(s))", channel=c["channel"])
+        except Exception as exc:  # noqa: BLE001
+            db.update_clip(cid, status=prev_status, stage=None, error=f"caption re-render failed: {str(exc)[:500]}")
+
+    asyncio.create_task(run())
+    return {"ok": True, "changed": len(edits), "learned": learned}
+
+
+@app.delete("/api/caption-fixes/{word}")
+def forget_caption_fix(word: str):
+    fixes = editor.caption_fixes()
+    fixes.pop(word, None)
+    db.ex("INSERT INTO settings(key, value) VALUES('_caption_fixes', ?) "
+          "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(fixes),))
+    return {"fixes": fixes}
 
 
 @app.post("/api/clips/{cid}/force")
