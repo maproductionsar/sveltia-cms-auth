@@ -386,6 +386,35 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSchedule(); });
 
+// Update a list of cards in place: only cards that changed are rebuilt, the rest (and their loaded
+// videos) stay put, and the scroll position is held - so tapping a button doesn't throw you to the top.
+function patchList(grid, items) {
+  const y = window.scrollY;
+  const old = new Map([...grid.children].filter((el) => el.dataset.key).map((el) => [el.dataset.key, el]));
+  if (!old.size) grid.innerHTML = "";
+  const tmp = document.createElement("div");
+  let prev = null;
+  for (const it of items) {
+    let el = old.get(it.key);
+    if (!el || el.dataset.sig !== it.sig) {
+      tmp.innerHTML = it.html;
+      const fresh = tmp.firstElementChild;
+      fresh.dataset.key = it.key;
+      fresh.dataset.sig = it.sig;
+      if (el) el.replaceWith(fresh);
+      el = fresh;
+    }
+    old.delete(it.key);
+    const want = prev ? prev.nextElementSibling : grid.firstElementChild;
+    if (want !== el) grid.insertBefore(el, want);
+    prev = el;
+  }
+  old.forEach((el) => el.remove());
+  [...grid.children].forEach((el) => { if (!el.dataset.key) el.remove(); });
+  if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y);
+  requestAnimationFrame(() => { if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y); });
+}
+
 let draftSig = "";
 async function loadDrafts() {
   const d = await api("/api/drafts");
@@ -397,7 +426,8 @@ async function loadDrafts() {
   const sig = JSON.stringify(d.drafts.map((c) => [c.id, c.starred, c.updated_at]));
   if (sig === draftSig) return;
   draftSig = sig;
-  $("#drafts").innerHTML = d.drafts.length ? d.drafts.map((c, i) => `<div class="card clip" data-id="${c.id}">
+  if (!d.drafts.length) { $("#drafts").innerHTML = `<p class="muted">Nothing waiting. Use "Save to Drafts" on a Ready clip, or clips land here automatically when YouTube's upload limit is hit.</p>`; return; }
+  patchList($("#drafts"), d.drafts.map((c, i) => ({ key: String(c.id), sig: JSON.stringify([i, c.starred, c.updated_at, c.error, c.trigger?.want_at, c.title]), html: `<div class="card clip" data-id="${c.id}">
       <video src="/api/clips/${c.id}/video?v=${c.updated_at}" controls preload="metadata" playsinline></video>
       <h3>${c.starred ? "⭐ " : ""}${esc(c.title || `Clip #${c.id}`)}</h3>
       <div class="small muted">#${i + 1} in line · ${esc(c.channel)} · ${(c.scores && c.scores.overall != null) ? c.scores.overall + "/10" : "no score"}</div>
@@ -409,8 +439,7 @@ async function loadDrafts() {
         <button data-act="approve-now">🚀 Try to post now</button>
         <button class="ghost" data-act="undraft">Back to Ready</button>
         <a href="/api/clips/${c.id}/video" download><button class="ghost">Download</button></a>
-      </div></div>`).join("")
-    : `<p class="muted">Nothing waiting. Use "Save to Drafts" on a Ready clip, or clips land here automatically when YouTube's upload limit is hit.</p>`;
+      </div></div>` })));
 }
 $("#drafts").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
@@ -499,11 +528,14 @@ async function loadClips() {
       : `<p class="muted">No clips yet. They appear here when chat explodes, or use "Clip now" / "Process a video file".</p>`;
     return;
   }
-  grid.innerHTML = clips.map((c) => {
+  patchList(grid, clips.map((c) => {
     const sc = c.scores || {};
     const hasVideo = c.output_path && !["recording"].includes(c.status);
     const when = c.status === "scheduled" ? `goes live ${stamp(c.publish_at)}` : ago(c.detected_at);
-    return `<div class="card clip" data-id="${c.id}">
+    const a = adjust[c.id];
+    const sig = JSON.stringify([c.status, c.stage, c.updated_at, c.error, c.starred, c.comment, c.title, c.tiktok_status, c.views, c.title_test,
+                                a && a.open ? [a.start, a.end, a.busy] : 0]);
+    return { key: String(c.id), sig, html: `<div class="card clip" data-id="${c.id}">
       ${hasVideo ? `<video src="/api/clips/${c.id}/video?v=${c.updated_at}" controls preload="metadata" playsinline></video>`
                  : `<div class="novideo">${esc(c.stage || c.status)}…</div>`}
       <h3>${esc(c.title || `Clip #${c.id}`)}</h3>
@@ -535,8 +567,8 @@ async function loadClips() {
         ${hasVideo ? `<a href="/api/clips/${c.id}/video" download><button class="ghost">Download</button></a>` : ""}
         ${["failed", "rejected"].includes(c.status) ? `<button class="ghost" data-act="retry">Retry</button><button data-act="force" title="${hasVideo ? "Move to Ready anyway" : "Re-edit and skip the critic's veto"}">Force through</button>` : ""}
         <button class="ghost danger" data-act="delete">Delete</button>
-      </div>${adjustPanel(c.id)}</div>`;
-  }).join("");
+      </div>${adjustPanel(c.id)}</div>` };
+  }));
 }
 
 // ---- per-clip timing adjust (re-render only, no AI) ----
