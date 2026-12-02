@@ -34,7 +34,7 @@ dashboard (add/remove streamers, categories, cam box, approve)  ◀── qualit
 |---|---|---|
 | **Twitch clips** | Every 5 min, while a streamer is live, popular Twitch clips viewers made (min views, per-hour cap) are downloaded and edited. They skip the quick check, and duplicates of chat-spike moments are skipped. | Yes, like a normal clip |
 | **Learns from your decisions** | Rejects, force-throughs, approvals and title rewrites are recorded. Your rewrites become title examples, and every 6 decisions they're turned into rules. Suggests a new minimum score if you keep overriding the critic. | One call per 6 decisions |
-| **Branding** | Corner watermark (logo + @handle), caption colours, and a "Follow for more" end card. Live preview and logo upload are in Settings. | No |
+| **Branding** | Corner watermark (logo + @handle) and caption colours: the spoken word pops in the highlight colour, and key words the AI picks (names, NO WAY, numbers) get their own colour. An optional "Follow for more" end card is off by default, because Shorts loop and an end card breaks the loop. Live preview and logo upload are in Settings. | No |
 | **Weekly Best-of** | Sunday 6 PM ET by default: a landscape countdown of the week's top clips with intro/outro, rank labels, timestamps and streamer credits. You approve it before upload. | No |
 | **Smart posting times** | Schedules uploads into your best hours, learned from your views, with 12/3/6/9 PM ET as the starting guess. | No |
 | **Clip-specific comments** | The moment finder writes a comment about what happens in each clip (a question or hot take that gets replies), posted when the Short goes live. Edit it with 💬 on the clip card. Settings → Fallback comment is used for clips without one. | No (same call) |

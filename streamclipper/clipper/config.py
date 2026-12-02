@@ -82,7 +82,9 @@ DEFAULT_SETTINGS = {
     "watermark_position": "top-right",  # top-left | top-right | bottom-left | bottom-right
     "caption_color": "#FFFFFF",
     "caption_highlight": "#FFF000",  # colour of the word being spoken
-    "end_card": True,
+    "caption_emphasis": "#3DFF6E",  # colour of key words the AI picks (names, NO WAY, numbers...)
+    "caption_pop": True,  # the word being spoken pops (briefly scales up)
+    "end_card": False,  # off: Shorts loop, and an end card breaks the loop (hurts replays/retention)
     "end_card_text": "Follow for more",
     "end_card_sec": 1.2,
     "logo_file": "branding/e-sgm-yellow.png",  # relative to the app folder, or an uploaded logo; blank = no logo

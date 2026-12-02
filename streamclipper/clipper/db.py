@@ -116,6 +116,10 @@ with _lock:
     if not _conn.execute("SELECT 1 FROM settings WHERE key='_migr_critic_frames_3'").fetchone():
         _conn.execute("UPDATE settings SET value='3' WHERE key='critic_frames' AND value='5'")
         _conn.execute("INSERT INTO settings(key, value) VALUES('_migr_critic_frames_3', '1')")
+    # one-time: end card off (it breaks the Shorts loop); turning it back on afterwards sticks
+    if not _conn.execute("SELECT 1 FROM settings WHERE key='_migr_end_card_off'").fetchone():
+        _conn.execute("UPDATE settings SET value='false' WHERE key='end_card'")
+        _conn.execute("INSERT INTO settings(key, value) VALUES('_migr_end_card_off', '1')")
     if "made_at" not in _cols:
         _conn.execute("ALTER TABLE clips ADD COLUMN made_at REAL")
         _conn.execute("UPDATE clips SET made_at = updated_at WHERE output_path IS NOT NULL")

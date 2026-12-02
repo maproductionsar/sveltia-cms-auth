@@ -44,7 +44,8 @@ def brand() -> dict:
         logo = p if p.exists() else None
     return {"handle": cfg["channel_handle"].strip(), "watermark": bool(cfg["watermark"]),
             "pos": cfg["watermark_position"], "text": _hex(cfg["caption_color"], WHITE),
-            "hi": _hex(cfg["caption_highlight"], YELLOW), "end_card": bool(cfg["end_card"]),
+            "hi": _hex(cfg["caption_highlight"], YELLOW), "em": _hex(cfg["caption_emphasis"], (61, 255, 110, 255)),
+            "pop": bool(cfg["caption_pop"]), "end_card": bool(cfg["end_card"]),
             "end_text": cfg["end_card_text"].strip(), "end_sec": max(0.0, min(3.0, float(cfg["end_card_sec"]))),
             "logo": logo}
 
@@ -163,21 +164,59 @@ def caption_events(words: list[dict], start: float, end: float) -> list[tuple[fl
     return fixed
 
 
-def _draw_line(draw, runs: list[tuple[str, tuple]], y: int, size: int, stroke: int) -> None:
-    font = _font(size)
-    space = draw.textlength(" ", font=font)
-    widths = [draw.textlength(t, font=font) for t, _ in runs]
+def _draw_line(draw, runs: list[tuple], y: int, size: int, stroke: int) -> None:
+    """runs: (text, colour) or (text, colour, scale) - scale > 1 makes that word bigger (the "pop")."""
+    runs = [(r[0], r[1], r[2] if len(r) > 2 else 1.0) for r in runs]
+    fonts = [_font(max(10, int(size * s))) for _, _, s in runs]
+    space = draw.textlength(" ", font=_font(size))
+    widths = [draw.textlength(t, font=f) for (t, _, _), f in zip(runs, fonts)]
     total = sum(widths) + space * (len(runs) - 1)
     if total > W - 100 and size > 40:  # shrink long lines to fit
         return _draw_line(draw, runs, y, int(size * (W - 100) / total), stroke)
     x = (W - total) / 2
-    for (text, colour), w in zip(runs, widths):
-        draw.text((x, y), text, font=font, fill=colour, anchor="lm", stroke_width=stroke, stroke_fill=BLACK)
+    for (text, colour, s), w, f in zip(runs, widths, fonts):
+        draw.text((x, y), text, font=f, fill=colour, anchor="lm", stroke_width=max(1, round(stroke * s)), stroke_fill=BLACK)
         x += w + space
 
 
+POP = ((0.07, 1.22), (0.14, 1.1))  # (seconds into the word, scale): a quick pop, then back to normal size
+
+
+def _norm(word: str) -> str:
+    return "".join(ch for ch in word.lower() if ch.isalnum())
+
+
+def styled_events(words: list[dict], start: float, end: float, b: dict, emphasis=None) -> list:
+    """caption_events with brand colours, AI-picked key words in the emphasis colour, and the pop split in."""
+    keys = {_norm(w) for w in (emphasis or []) if _norm(w)}
+    out = []
+    for t0, t1, runs in caption_events(words, start, end):
+        cur = next((i for i, (_, c) in enumerate(runs) if c == YELLOW), None)
+
+        def paint(scale_cur: float, runs=runs, cur=cur):
+            res = []
+            for i, (t, c) in enumerate(runs):
+                key = _norm(t) in keys
+                colour = b["hi"] if i == cur else (b["em"] if key else b["text"])
+                scale = scale_cur if i == cur else (1.06 if key else 1.0)
+                if i == cur and key:
+                    colour, scale = b["em"], scale * 1.06  # a key word stays its colour while spoken, just bigger
+                res.append((t, colour, scale))
+            return res
+
+        if b.get("pop") and cur is not None and t1 - t0 > 0.18:
+            prev = t0
+            for until, scale in POP:
+                out.append((prev, t0 + until, paint(scale)))
+                prev = t0 + until
+            out.append((prev, t1, paint(1.0)))
+        else:
+            out.append((t0, t1, paint(1.0)))
+    return out
+
+
 def write_caption_track(folder: Path, words: list[dict], start: float, end: float, hook: str,
-                        caption_y: int, branded: bool = True) -> Path:
+                        caption_y: int, branded: bool = True, emphasis: list[str] | None = None) -> Path:
     """Writes one transparent PNG per caption change (plus watermark and end card) and an ffconcat list."""
     from PIL import Image, ImageDraw
 
@@ -186,8 +225,7 @@ def write_caption_track(folder: Path, words: list[dict], start: float, end: floa
         b = {**b, "watermark": False, "end_card": False}
     dur = end - start
     ec = b["end_sec"] if b["end_card"] else 0.0
-    events = [(t0, min(t1, dur), [(t, b["hi"] if c == YELLOW else b["text"]) for t, c in runs], "cap")
-              for t0, t1, runs in caption_events(words, start, end) if t0 < dur]
+    events = [(t0, min(t1, dur), runs, "cap") for t0, t1, runs in styled_events(words, start, end, b, emphasis) if t0 < dur]
     if hook:
         events.append((0.0, min(2.2, dur), [(hook.upper(), b["hi"])], "hook"))
     if ec:
@@ -257,7 +295,7 @@ def missing_ffmpeg_features() -> list[str]:
 
 
 def render(source: Path, out: Path, start: float, end: float, cam: dict | None, words: list[dict],
-           punch_at: float | None, hook: str = "", branded: bool = True) -> Path:
+           punch_at: float | None, hook: str = "", branded: bool = True, emphasis: list[str] | None = None) -> Path:
     source, out = Path(source).resolve(), Path(out).resolve()  # ffmpeg runs with cwd=out.parent
     dur = round(end - start, 2)
     p = (punch_at - start) if punch_at is not None else None
@@ -283,7 +321,7 @@ def render(source: Path, out: Path, start: float, end: float, cam: dict | None, 
     out.parent.mkdir(parents=True, exist_ok=True)
     # The caption track is referenced relative to the clip folder (ffmpeg runs there), so paths with
     # spaces/colons/quotes such as "/Volumes/T7 Blue/..." never reach ffmpeg's filter parser.
-    track = write_caption_track(out.parent, words, start, end, hook, caption_y, branded)
+    track = write_caption_track(out.parent, words, start, end, hook, caption_y, branded, emphasis)
     ec = end_card_seconds() if branded else 0.0
     hold = f"[stk]tpad=stop_mode=clone:stop_duration={ec:.2f}[stk2];" if ec else "[stk]null[stk2];"
     video += (hold + "[1:v]format=rgba[caps];[stk2][caps]overlay=0:0:format=auto:eof_action=repeat,"

@@ -206,14 +206,16 @@ class Pipeline:
             return
         start, end, title = m.start, m.end, m.title
         duration = moments.probe_duration(src)
-        db.update_clip(cid, trigger={**(clip.get("trigger") or {}), "punch_at": m.punchline_at})
+        db.update_clip(cid, trigger={**(clip.get("trigger") or {}), "punch_at": m.punchline_at,
+                                     "emphasis": m.emphasis_words[:8]})
         history = []
         for attempt in range(1, int(cfg["max_attempts"]) + 1):
             db.update_clip(cid, stage=f"editing (attempt {attempt})", start=start, end=end, title=title,
                            hook=m.hook_text, description=m.description, attempts=attempt,
                            alt_title=m.alt_title, comment=m.comment)
             out = CLIPS_DIR / str(cid) / f"short_v{attempt}.mp4"
-            editor.render(src, out, start, end, streamer.get("cam"), tr["words"], m.punchline_at, m.hook_text)
+            editor.render(src, out, start, end, streamer.get("cam"), tr["words"], m.punchline_at, m.hook_text,
+                          emphasis=m.emphasis_words)
             timing.remember_cut(cid, start, end, offsets)
 
             db.update_clip(cid, stage=f"quality gate (attempt {attempt})")
@@ -273,7 +275,8 @@ class Pipeline:
         if punch is not None and not (start <= punch <= end):
             punch = None
         out = CLIPS_DIR / str(cid) / f"short_cut{int(time.time())}.mp4"
-        editor.render(src, out, start, end, streamer.get("cam"), tr.get("words", []), punch, clip.get("hook") or "")
+        editor.render(src, out, start, end, streamer.get("cam"), tr.get("words", []), punch, clip.get("hook") or "",
+                      emphasis=(clip.get("trigger") or {}).get("emphasis"))
         issues = [i for i in critic.quality_gate(out, end - start + editor.end_card_seconds(), end - start)
                   if "silence" not in i]
         db.update_clip(cid, status="ready", stage=None, output_path=str(out), made_at=time.time(), start=start,
@@ -295,7 +298,8 @@ class Pipeline:
             tr = clip.get("transcript") if isinstance(clip.get("transcript"), dict) else {"words": []}
             punch = (clip.get("trigger") or {}).get("punch_at")
             editor.render(src, out, float(clip["start"] or 0), float(clip["end"]), streamer.get("cam"),
-                          tr.get("words", []), punch, clip.get("hook") or "", branded=False)
+                          tr.get("words", []), punch, clip.get("hook") or "", branded=False,
+                          emphasis=(clip.get("trigger") or {}).get("emphasis"))
             video = out
         elif clip.get("output_path") and Path(clip["output_path"]).exists():
             video = Path(clip["output_path"])  # recording already cleaned up: send the branded version

@@ -295,7 +295,8 @@ def brand_preview():
     frame = Image.new("RGBA", (editor.W, editor.H), (40, 44, 56, 255))
     editor._draw_watermark(frame, b)
     d = ImageDraw.Draw(frame)
-    editor._draw_line(d, [("THIS IS", b["text"]), ("HOW", b["hi"]), ("IT", b["text"])], int(editor.H * 0.72), 86, 7)
+    editor._draw_line(d, [("NO", b["em"], 1.06), ("WAY", b["hi"], 1.22 if b["pop"] else 1.0), ("CHAT", b["text"])],
+                      int(editor.H * 0.72), 86, 7)
     editor._draw_line(d, [("WAIT FOR IT", b["hi"])], 160, 72, 6)
     end = Image.alpha_composite(Image.new("RGBA", (editor.W, editor.H), (40, 44, 56, 255)), editor._end_card(b))
     sheet = Image.new("RGB", (editor.W * 2 + 40, editor.H), (14, 15, 19))

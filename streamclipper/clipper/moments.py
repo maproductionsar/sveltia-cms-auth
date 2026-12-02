@@ -77,6 +77,9 @@ class Moment(BaseModel):
     alt_title: str = Field(description="A second title from a clearly different angle (for A/B testing), max 70 chars")
     hook_text: str = Field(description="2-6 word on-screen hook shown in the first 2 seconds")
     description: str = Field(description="1-2 sentence description, credit the streamer, add 3-5 relevant hashtags")
+    emphasis_words: list[str] = Field(default_factory=list, description=(
+        "Up to 6 words from the transcript (inside the cut) to colour in the captions: the payoff words, "
+        "names, numbers, exclamations (e.g. NO, WHAT, 200K, CHAT). Single words exactly as spoken."))
     comment: str = Field(description=(
         "The channel's first comment under the Short, specific to what happens in THIS clip: a question or hot take "
         "that makes viewers want to reply (e.g. what they'd have done, who was wrong, a prediction, rate the play). "
