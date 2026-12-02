@@ -388,6 +388,7 @@ async function loadDrafts() {
       <div class="actions" style="margin-top:8px">
         <button class="ghost star ${c.starred ? "on" : ""}" data-act="star">${c.starred ? "★ Starred" : "☆ Star"}</button>
         <button class="primary" data-act="approve">🗓 Schedule</button>
+        <button data-act="approve-now">🚀 Try to post now</button>
         <button class="ghost" data-act="undraft">Back to Ready</button>
         <a href="/api/clips/${c.id}/video" download><button class="ghost">Download</button></a>
       </div></div>`).join("")
@@ -401,6 +402,10 @@ $("#drafts").addEventListener("click", async (e) => {
   try {
     if (act === "star") await api(`/api/clips/${id}/star`, { method: "POST", body: { starred: !b.classList.contains("on") } });
     if (act === "undraft") await api(`/api/clips/${id}/undraft`, { method: "POST" });
+    if (act === "approve-now") {
+      const r = await api(`/api/clips/${id}/approve?now=true`, { method: "POST" });
+      toast(r.drafted ? "YouTube's upload limit is still on - it stays in Drafts and uploads automatically when it lifts" : "Posted - it's live on YouTube now");
+    }
   } finally { b.disabled = false; draftSig = ""; loadDrafts(); loadStatus(); }
 });
 $("#drafts-now").addEventListener("click", async (e) => {
@@ -502,7 +507,7 @@ async function loadClips() {
       <div class="actions" style="margin-top:8px">
         ${["ready", "draft"].includes(c.status) ? `<button class="ghost star ${c.starred ? "on" : ""}" data-act="star" title="Star = upload first">${c.starred ? "★" : "☆"}</button>` : ""}
         ${c.status === "ready" ? `<button data-act="draft">Save to Drafts</button>` : ""}
-        ${c.status === "draft" ? `<button class="primary" data-act="approve">🗓 Schedule</button><button class="ghost" data-act="undraft">Back to Ready</button>` : ""}
+        ${c.status === "draft" ? `<button class="primary" data-act="approve">🗓 Schedule</button><button data-act="approve-now">🚀 Try to post now</button><button class="ghost" data-act="undraft">Back to Ready</button>` : ""}
         ${c.status === "ready" ? `<button class="primary" data-act="approve">🗓 Schedule</button><button data-act="approve-now">Post now</button><button class="ghost" data-act="edit">Edit title</button><button class="ghost danger" data-act="reject">Reject</button>` : ""}
         ${hasVideo && !["scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="adjust">✂ Adjust timing</button>` : ""}
         ${hasVideo && ["ready", "draft", "scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="tiktok">📱 ${c.tiktok_publish_id ? "Send to TikTok again" : "Send to TikTok"}</button>` : ""}
