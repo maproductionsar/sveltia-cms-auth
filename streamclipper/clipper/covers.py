@@ -149,14 +149,22 @@ def _luxe_tag(img, name: str) -> None:
     img.paste(_metal(ring.width, h, TEXT_GOLD, diagonal=False), (x0, y0), tm)
 
 
-def _luxe_border(img) -> None:
-    """A clean soft-gold frame with a subtle gradient."""
-    from PIL import Image, ImageDraw
+def _luxe_border(img, width: int = 64) -> None:
+    """A brand-colour edge that fades to transparent toward the middle - a soft glow instead of a hard frame."""
+    import numpy as np
+    from PIL import Image
 
-    outer = 22
-    m = Image.new("L", (W, H), 255)
-    ImageDraw.Draw(m).rounded_rectangle([outer, outer, W - outer, H - outer], radius=36, fill=0)
-    img.paste(_metal(W, H), (0, 0), m)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    # distance in from a rounded-corner frame, so the fade curves around the corners (no diagonal seams)
+    r = width * 0.9
+    qx = np.abs(xx - (W - 1) / 2) - ((W - 1) / 2 - r)
+    qy = np.abs(yy - (H - 1) / 2) - ((H - 1) / 2 - r)
+    outside = np.sqrt(np.maximum(qx, 0) ** 2 + np.maximum(qy, 0) ** 2) + np.minimum(np.maximum(qx, qy), 0) - r
+    d = np.maximum(-outside, 0)
+    a = (np.clip(1 - d / width, 0, 1) ** 1.8 * 255).astype(np.uint8)
+    glow = _metal(W, H)
+    glow.putalpha(Image.fromarray(a, "L"))
+    img.alpha_composite(glow)
 
 
 def _wrap(draw, text: str, size: int, max_w: int) -> list[str]:
