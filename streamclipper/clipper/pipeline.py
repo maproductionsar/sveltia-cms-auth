@@ -318,11 +318,23 @@ class Pipeline:
         return publish_id
 
     async def send_to_tiktok(self, cid: int) -> None:
+        from . import tiktok
+
         try:
             await asyncio.to_thread(self.send_to_tiktok_sync, cid)
         except Exception as exc:  # noqa: BLE001
             db.update_clip(cid, tiktok_status=f"FAILED: {str(exc)[:300]}")
             db.log(f"clip #{cid}: TikTok send failed: {exc}", "error")
+            await slack(f":warning: Clip #{cid} couldn't be sent to TikTok: {str(exc)[:200]}")
+            return
+        clip = db.get_clip(cid)
+        if str(clip.get("tiktok_status") or "").startswith("FAILED"):
+            await slack(f":warning: TikTok rejected clip #{cid}: {clip['tiktok_status']}")
+            return
+        # two messages: a heads-up, then the caption on its own so long-press -> Copy Text copies just the caption
+        await slack(f":movie_camera: Clip #{cid} \"{clip.get('title') or ''}\" is in your TikTok inbox. "
+                    "Caption below - long-press it, Copy Text, then paste it in TikTok:")
+        await slack(tiktok.caption(clip), raw=True)
 
     # ---------- publishing ----------
 

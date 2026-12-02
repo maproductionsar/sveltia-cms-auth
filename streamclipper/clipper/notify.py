@@ -31,8 +31,9 @@ def _chunks(text: str, size: int = 1900) -> list[str]:
     return out + ([cur] if cur else [])
 
 
-async def slack(text: str) -> None:
-    """Send to every configured chat app (the name is kept from when it was Slack-only)."""
+async def slack(text: str, raw: bool = False) -> None:
+    """Send to every configured chat app (the name is kept from when it was Slack-only).
+    raw=True sends the text exactly as is (e.g. a caption meant to be copied)."""
     s_url, d_url = env("SLACK_WEBHOOK_URL"), env("DISCORD_WEBHOOK_URL")
     if not s_url and not d_url:
         return
@@ -44,7 +45,7 @@ async def slack(text: str) -> None:
                 db.log(f"slack post failed: {exc!r}", "warn")
         if d_url:
             try:
-                for part in _chunks(to_discord(text)):  # Discord caps a message at 2000 characters
+                for part in _chunks(text if raw else to_discord(text)):  # Discord caps a message at 2000 characters
                     (await c.post(d_url, json={"content": part, "username": "StreamClipper",
                                                "allowed_mentions": {"parse": []}})).raise_for_status()
             except httpx.HTTPError as exc:
