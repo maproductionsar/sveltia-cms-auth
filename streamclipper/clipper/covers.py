@@ -56,9 +56,8 @@ def _frame(clip: dict, folder: Path) -> Path | None:
 
 
 # ---------- "luxe" style: metallic gold frame, gold lettering, vignette ----------
-GOLD_STOPS = [(0.0, (122, 84, 16)), (0.18, (249, 224, 139)), (0.36, (200, 150, 46)), (0.52, (255, 244, 194)),
-              (0.70, (184, 134, 36)), (0.86, (243, 213, 122)), (1.0, (138, 96, 22))]  # brushed-gold bands
-TEXT_GOLD = [(0.0, (255, 246, 205)), (0.45, (247, 214, 118)), (0.55, (222, 170, 58)), (1.0, (160, 110, 26))]
+GOLD_STOPS = [(0.0, (226, 196, 120)), (0.5, (205, 168, 88)), (1.0, (178, 140, 64))]  # soft gold, a gentle shift
+TEXT_GOLD = [(0.0, (250, 238, 205)), (1.0, (226, 200, 140))]  # champagne: barely-there gradient
 
 
 def _ramp(stops, t):
@@ -69,7 +68,7 @@ def _ramp(stops, t):
 
 
 def _metal(w: int, h: int, stops=GOLD_STOPS, diagonal: bool = True):
-    """A metallic gradient image (diagonal bands, like brushed gold catching the light)."""
+    """A smooth gradient image (diagonal by default)."""
     import numpy as np
     from PIL import Image
 
@@ -79,7 +78,7 @@ def _metal(w: int, h: int, stops=GOLD_STOPS, diagonal: bool = True):
     return Image.fromarray(rgb, "RGB").convert("RGBA")
 
 
-def _vignette(img, strength: int = 150):
+def _vignette(img, strength: int = 90):
     import numpy as np
     from PIL import Image
 
@@ -96,7 +95,7 @@ def _gold_text(img, lines: list[str], top: int, size: int, line_h: int) -> None:
     from PIL import Image, ImageDraw, ImageFilter
 
     font = editor._font(size)
-    stroke = max(5, size // 14)
+    stroke = max(3, size // 26)
     mask = Image.new("L", (W, H), 0)
     edge = Image.new("L", (W, H), 0)
     md, ed = ImageDraw.Draw(mask), ImageDraw.Draw(edge)
@@ -106,9 +105,9 @@ def _gold_text(img, lines: list[str], top: int, size: int, line_h: int) -> None:
         md.text((x, y), ln, font=font, anchor="lm", fill=255)
         ed.text((x, y), ln, font=font, anchor="lm", fill=255, stroke_width=stroke, stroke_fill=255)
     shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    shadow.putalpha(edge.filter(ImageFilter.GaussianBlur(18)).point(lambda v: int(v * 0.85)))
-    img.alpha_composite(shadow, (0, 14))
-    img.paste(Image.new("RGBA", (W, H), (28, 18, 4, 255)), (0, 0), edge)  # dark bronze edge
+    shadow.putalpha(edge.filter(ImageFilter.GaussianBlur(14)).point(lambda v: int(v * 0.55)))
+    img.alpha_composite(shadow, (0, 8))
+    img.paste(Image.new("RGBA", (W, H), (20, 16, 10, 255)), (0, 0), edge)  # thin dark edge for legibility
     gold = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     for i in range(len(lines)):  # each line gets its own top-light -> bottom-dark gold sweep
         y0 = top + i * line_h + line_h // 2 - size // 2
@@ -120,16 +119,16 @@ def _luxe_tag(img, name: str) -> None:
     from PIL import ImageDraw
 
     draw = ImageDraw.Draw(img)
-    label = " ".join(name.upper())  # letter-spaced small caps look
-    font = editor._font(40)
+    label = name.upper()
+    font = editor._font(38)
     tw = draw.textlength(label, font=font)
     x0, y0, h = 74, 92, 82
-    draw.rounded_rectangle([x0, y0, x0 + tw + 64, y0 + h], radius=h // 2, fill=(8, 6, 2, 215))
+    draw.rounded_rectangle([x0, y0, x0 + tw + 64, y0 + h], radius=h // 2, fill=(10, 10, 10, 170))
     ring = _metal(int(tw + 64), h)
     from PIL import Image
 
     m = Image.new("L", ring.size, 0)
-    ImageDraw.Draw(m).rounded_rectangle([0, 0, ring.width - 1, h - 1], radius=h // 2, outline=255, width=4)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, ring.width - 1, h - 1], radius=h // 2, outline=255, width=2)
     img.paste(ring, (x0, y0), m)
     tm = Image.new("L", ring.size, 0)
     ImageDraw.Draw(tm).text((32, h // 2), label, font=font, anchor="lm", fill=255)
@@ -137,19 +136,13 @@ def _luxe_tag(img, name: str) -> None:
 
 
 def _luxe_border(img) -> None:
-    """Thick brushed-gold frame, a hairline black gap, then a thin inner gold line."""
+    """A clean soft-gold frame with a subtle gradient."""
     from PIL import Image, ImageDraw
 
-    gold = _metal(W, H)
-    outer, gap, inner = 30, 8, 5
+    outer = 22
     m = Image.new("L", (W, H), 255)
-    ImageDraw.Draw(m).rounded_rectangle([outer, outer, W - outer, H - outer], radius=44, fill=0)
-    img.paste(gold, (0, 0), m)
-    ImageDraw.Draw(img).rounded_rectangle([outer, outer, W - outer, H - outer], radius=44, outline=(10, 7, 2, 255), width=gap)
-    m2 = Image.new("L", (W, H), 0)
-    o = outer + gap
-    ImageDraw.Draw(m2).rounded_rectangle([o, o, W - o, H - o], radius=38, outline=255, width=inner)
-    img.paste(gold, (0, 0), m2)
+    ImageDraw.Draw(m).rounded_rectangle([outer, outer, W - outer, H - outer], radius=36, fill=0)
+    img.paste(_metal(W, H), (0, 0), m)
 
 
 def _wrap(draw, text: str, size: int, max_w: int) -> list[str]:

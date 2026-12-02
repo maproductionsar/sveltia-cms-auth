@@ -85,7 +85,7 @@ DEFAULT_SETTINGS = {
     "caption_emphasis": "#3DFF6E",  # colour of key words the AI picks (names, NO WAY, numbers...)
     "caption_pop": True,
     "auto_cover": True,  # make a cover for each Short and set it as the YouTube thumbnail (no AI credits)
-    "cover_style": "luxe",  # luxe = brushed-gold frame + gold lettering; bold = bright border, yellow/white text
+    "cover_style": "luxe",  # luxe = soft-gold frame, subtle gradient, champagne lettering; bold = bright border, yellow/white text
     "cover_border": "#FFE600,#FF8A00",  # gradient border colours, top -> bottom; blank = no border  # the word being spoken pops (briefly scales up)
     "end_card": False,  # off: Shorts loop, and an end card breaks the loop (hurts replays/retention)
     "end_card_text": "Follow for more",
