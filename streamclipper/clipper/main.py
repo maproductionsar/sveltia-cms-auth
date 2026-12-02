@@ -85,7 +85,10 @@ async def basic_auth(request: Request, call_next):
 
 @app.get("/api/status")
 def status():
+    from . import tiktok as _tt
+
     cfg_flags = {"anthropic": has_anthropic(), "twitch_api": has_twitch_api(), "youtube": has_youtube(),
+                 "tiktok": _tt.configured(),
                  "slack": bool(env("SLACK_WEBHOOK_URL")), "chat_connected": monitor.irc_connected}
     now = time.time()
     window = float(db.setting("spike_window_sec"))
@@ -395,6 +398,32 @@ async def approve(cid: int, now: bool = False):
     timing.record_approval(c)  # published as-is = the timing was right
     decisions.record(c, "approve")
     return db.get_clip(cid)
+
+
+@app.post("/api/clips/{cid}/tiktok")
+async def send_tiktok(cid: int):
+    from . import tiktok
+
+    c = db.get_clip(cid)
+    if not c or not (c.get("output_path") or c.get("source_path")):
+        raise HTTPException(400, "this clip has no video")
+    if not tiktok.configured():
+        raise HTTPException(400, "TikTok isn't connected - see the README (mac/tiktok_auth.py)")
+    if c.get("tiktok_status") in ("rendering", "uploading", "PROCESSING_UPLOAD"):
+        raise HTTPException(409, "already sending this clip to TikTok")
+    db.update_clip(cid, tiktok_status="queued")
+    asyncio.create_task(pipeline.send_to_tiktok(cid))
+    return {"ok": True, "caption": tiktok.caption(c)}
+
+
+@app.get("/api/clips/{cid}/tiktok-caption")
+def tiktok_caption(cid: int):
+    from . import tiktok
+
+    c = db.get_clip(cid)
+    if not c:
+        raise HTTPException(404)
+    return {"caption": tiktok.caption(c)}
 
 
 @app.post("/api/clips/{cid}/draft")

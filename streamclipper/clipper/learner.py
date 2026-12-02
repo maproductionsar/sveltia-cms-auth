@@ -59,6 +59,21 @@ async def tick(force: bool = False) -> None:
     except Exception as exc:  # noqa: BLE001
         db.log(f"title testing failed: {exc!r:.200}", "warn")
 
+    # 2c) TikTok: has the clip waiting in your inbox been posted yet?
+    from . import tiktok
+
+    if tiktok.configured():
+        for c in db.q("SELECT id, tiktok_publish_id FROM clips WHERE tiktok_publish_id IS NOT NULL "
+                      "AND tiktok_status IN ('PROCESSING_UPLOAD','SEND_TO_USER_INBOX') AND tiktok_at > ? LIMIT 25",
+                      (now - 14 * 86400,)):
+            try:
+                st = await asyncio.to_thread(tiktok.status, c["tiktok_publish_id"])
+                if st.get("status"):
+                    db.update_clip(c["id"], tiktok_status=st["status"])
+            except Exception as exc:  # noqa: BLE001
+                db.log(f"TikTok status check failed: {exc!r:.150}", "warn")
+                break
+
     # 3) learn new rules from what performed
     rows = db.q("""SELECT channel, category, title, hook, start, "end", views, retention, likes, published_at
                    FROM clips WHERE views IS NOT NULL AND published_at < ? ORDER BY published_at DESC LIMIT 60""",

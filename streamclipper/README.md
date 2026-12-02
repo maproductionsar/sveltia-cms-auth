@@ -90,6 +90,20 @@ YouTube Analytics API, then authorise once (for example with the OAuth Playgroun
 - **Settings**: spike thresholds, keywords, clip length, minimum score, auto-publish (off by default, so you sign off on every clip), and upload spacing.
 - Drop `.mp3`/`.wav` sound effects into `assets/sfx/` and one gets mixed in at the punchline.
 
+## TikTok
+
+StreamClipper sends clips to your **TikTok inbox**. TikTok notifies you, you open the draft, add a sound and caption (**Copy TikTok caption** on the clip card fills it in), and post. TikTok's rules for apps:
+- Posting directly to your profile from an unaudited app forces private posts on a private account, and the audit is for apps with a wide audience. That's why StreamClipper uses the inbox.
+- Content shared through their API can't carry watermarks or promotional branding, so the TikTok version is rendered **without** the watermark and end card.
+
+Setup:
+1. At developers.tiktok.com, create an app and add **Login Kit** and **Content Posting API**, with the `video.upload` scope.
+2. In the Login Kit settings, add the redirect URI `http://127.0.0.1:8723/callback/`.
+3. While the app is in sandbox, add your TikTok account as a target user. TikTok has to approve the app before it works for anyone else.
+4. Put `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET` in `.env`, then run `.venv/bin/python mac/tiktok_auth.py` and `./mac/install.sh`.
+
+Clips then go to TikTok automatically whenever they go to YouTube (Settings → "Send to TikTok with YouTube"), or one at a time with **📱 Send to TikTok** on a clip card.
+
 ## Using it from your phone
 
 ```bash

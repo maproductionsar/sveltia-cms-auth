@@ -177,11 +177,13 @@ def _draw_line(draw, runs: list[tuple[str, tuple]], y: int, size: int, stroke: i
 
 
 def write_caption_track(folder: Path, words: list[dict], start: float, end: float, hook: str,
-                        caption_y: int) -> Path:
+                        caption_y: int, branded: bool = True) -> Path:
     """Writes one transparent PNG per caption change (plus watermark and end card) and an ffconcat list."""
     from PIL import Image, ImageDraw
 
     b = brand()
+    if not branded:  # e.g. TikTok, whose guidelines forbid watermarks / promotional end cards
+        b = {**b, "watermark": False, "end_card": False}
     dur = end - start
     ec = b["end_sec"] if b["end_card"] else 0.0
     events = [(t0, min(t1, dur), [(t, b["hi"] if c == YELLOW else b["text"]) for t, c in runs], "cap")
@@ -255,7 +257,7 @@ def missing_ffmpeg_features() -> list[str]:
 
 
 def render(source: Path, out: Path, start: float, end: float, cam: dict | None, words: list[dict],
-           punch_at: float | None, hook: str = "") -> Path:
+           punch_at: float | None, hook: str = "", branded: bool = True) -> Path:
     source, out = Path(source).resolve(), Path(out).resolve()  # ffmpeg runs with cwd=out.parent
     dur = round(end - start, 2)
     p = (punch_at - start) if punch_at is not None else None
@@ -281,8 +283,8 @@ def render(source: Path, out: Path, start: float, end: float, cam: dict | None, 
     out.parent.mkdir(parents=True, exist_ok=True)
     # The caption track is referenced relative to the clip folder (ffmpeg runs there), so paths with
     # spaces/colons/quotes such as "/Volumes/T7 Blue/..." never reach ffmpeg's filter parser.
-    track = write_caption_track(out.parent, words, start, end, hook, caption_y)
-    ec = end_card_seconds()
+    track = write_caption_track(out.parent, words, start, end, hook, caption_y, branded)
+    ec = end_card_seconds() if branded else 0.0
     hold = f"[stk]tpad=stop_mode=clone:stop_duration={ec:.2f}[stk2];" if ec else "[stk]null[stk2];"
     video += (hold + "[1:v]format=rgba[caps];[stk2][caps]overlay=0:0:format=auto:eof_action=repeat,"
               "fps=30,format=yuv420p[v]")

@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS clips (
   made_at REAL,                    -- when the reel (video) was rendered
   alt_title TEXT,                  -- alternative title for title testing
   starred INTEGER NOT NULL DEFAULT 0,
+  tiktok_publish_id TEXT, tiktok_status TEXT, tiktok_at REAL,
   updated_at REAL
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -120,6 +121,9 @@ with _lock:
         _conn.execute("UPDATE clips SET made_at = updated_at WHERE output_path IS NOT NULL")
     if "alt_title" not in _cols:
         _conn.execute("ALTER TABLE clips ADD COLUMN alt_title TEXT")
+    for _col in ("tiktok_publish_id TEXT", "tiktok_status TEXT", "tiktok_at REAL"):
+        if _col.split()[0] not in _cols:
+            _conn.execute(f"ALTER TABLE clips ADD COLUMN {_col}")
     if "starred" not in _cols:
         _conn.execute("ALTER TABLE clips ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")
     _conn.commit()

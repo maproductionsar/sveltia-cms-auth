@@ -81,7 +81,7 @@ def _problems(monitor) -> dict[str, tuple[str, str]]:
                 out[f"rec:{s['channel']}"] = ("warn", f"{s['channel']} is live but recording keeps failing "
                                                       f"({rec.failures} tries). Check streamlink / the log.")
 
-    for key, label in (("claude", "Claude"), ("youtube", "YouTube"), ("twitch", "Twitch API")):
+    for key, label in (("claude", "Claude"), ("youtube", "YouTube"), ("twitch", "Twitch API"), ("tiktok", "TikTok")):
         msg = _reported(key)
         if msg:
             out[key] = ("error", f"{label}: {msg}")

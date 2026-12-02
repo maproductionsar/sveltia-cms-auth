@@ -280,6 +280,50 @@ class Pipeline:
                        end=end, error=("re-cut; quality gate: " + "; ".join(issues)) if issues else None)
         db.log(f"clip #{cid} re-cut by you to {start:.1f}-{end:.1f}s ({end - start:.1f}s)", channel=clip["channel"])
 
+    # ---------- TikTok ----------
+
+    def send_to_tiktok_sync(self, cid: int) -> str:
+        """Render a clean (unbranded) version and send it to the TikTok inbox. Returns the publish_id."""
+        from . import tiktok
+
+        clip = db.get_clip(cid)
+        src = Path(clip["source_path"]) if clip.get("source_path") else None
+        out = CLIPS_DIR / str(cid) / "tiktok.mp4"
+        db.update_clip(cid, tiktok_status="rendering")
+        if src and src.exists() and clip.get("end"):
+            streamer = db.get_streamer(clip["streamer_id"]) or {"cam": None}
+            tr = clip.get("transcript") if isinstance(clip.get("transcript"), dict) else {"words": []}
+            punch = (clip.get("trigger") or {}).get("punch_at")
+            editor.render(src, out, float(clip["start"] or 0), float(clip["end"]), streamer.get("cam"),
+                          tr.get("words", []), punch, clip.get("hook") or "", branded=False)
+            video = out
+        elif clip.get("output_path") and Path(clip["output_path"]).exists():
+            video = Path(clip["output_path"])  # recording already cleaned up: send the branded version
+            db.log(f"clip #{cid}: original recording is gone, sending the branded version to TikTok", "warn")
+        else:
+            raise RuntimeError("no video left for this clip")
+        db.update_clip(cid, tiktok_status="uploading")
+        publish_id = tiktok.upload_to_inbox(video)
+        db.update_clip(cid, tiktok_publish_id=publish_id, tiktok_status="PROCESSING_UPLOAD", tiktok_at=time.time())
+        for _ in range(12):  # TikTok usually hands it to the inbox within a minute or two
+            time.sleep(10)
+            st = tiktok.status(publish_id)
+            if st.get("status"):
+                db.update_clip(cid, tiktok_status=st["status"])
+            if st.get("status") in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE", "FAILED"):
+                if st.get("status") == "FAILED":
+                    db.update_clip(cid, tiktok_status=f"FAILED: {st.get('fail_reason', '')}")
+                break
+        db.log(f"clip #{cid} sent to your TikTok inbox - open TikTok to post it", channel=clip["channel"])
+        return publish_id
+
+    async def send_to_tiktok(self, cid: int) -> None:
+        try:
+            await asyncio.to_thread(self.send_to_tiktok_sync, cid)
+        except Exception as exc:  # noqa: BLE001
+            db.update_clip(cid, tiktok_status=f"FAILED: {str(exc)[:300]}")
+            db.log(f"clip #{cid}: TikTok send failed: {exc}", "error")
+
     # ---------- publishing ----------
 
     async def publish(self, cid: int, now: bool = False) -> None:
@@ -299,3 +343,10 @@ class Pipeline:
         when = time.strftime("%a %H:%M", time.localtime(publish_at)) if publish_at else "now"
         db.log(f"clip #{cid} uploaded to YouTube ({vid}), goes live {when}", channel=clip["channel"])
         await slack(f":rocket: Clip #{cid} *{clip['title']}* uploaded - live {when}: https://youtube.com/shorts/{vid}")
+        from .config import has_tiktok
+
+        if has_tiktok() and db.setting("tiktok_with_youtube") and not clip.get("tiktok_publish_id"):
+            from . import tiktok
+
+            if tiktok.configured():
+                asyncio.create_task(self.send_to_tiktok(cid))

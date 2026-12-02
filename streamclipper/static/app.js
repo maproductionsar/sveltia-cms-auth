@@ -181,7 +181,7 @@ async function loadStatus() {
   streamers = st.streamers;
   const i = st.integrations;
   $("#integrations").innerHTML = [
-    ["Chat", i.chat_connected], ["Claude", i.anthropic], ["Twitch API", i.twitch_api], ["YouTube", i.youtube], ["Slack", i.slack],
+    ["Chat", i.chat_connected], ["Claude", i.anthropic], ["Twitch API", i.twitch_api], ["YouTube", i.youtube], ["TikTok", i.tiktok], ["Slack", i.slack],
   ].map(([n, on]) => `<span class="pill ${on ? "on" : "off"}" title="${on ? "connected" : "not configured"}">${on ? "●" : "○"} ${n}</span>`).join("");
   const ready = st.counts.ready || 0;
   $("#ready-badge").textContent = ready;
@@ -425,6 +425,7 @@ async function loadClips() {
       <div class="small muted">#${c.id} · ${esc(c.channel)}${c.category ? " · " + esc(c.category) : ""} · ${when}${c.ai_cost ? ` · AI ${money(c.ai_cost)}` : ""}</div>
       ${c.trigger?.source === "twitch_clip" ? `<div class="small"><span class="tag">🎬 Twitch clip · ${c.trigger.views ?? "?"} views</span> ${c.trigger.clip_url ? `<a href="${esc(c.trigger.clip_url)}" target="_blank" rel="noopener">original ↗</a>` : ""}</div>` : ""}
       ${c.title_test ? (([st, nt, ot]) => `<div class="small"><span class="tag">🔁 Title test: ${st === "swapped" ? `trying "${esc(nt)}"` : st === "kept" ? `new title won` : `original title won ("${esc(ot)}")`}</span></div>`)(c.title_test.split("|")) : ""}
+      ${c.tiktok_status ? `<div class="small"><span class="tag tt">📱 TikTok: ${esc(({SEND_TO_USER_INBOX: "in your inbox - open TikTok to post", PUBLISH_COMPLETE: "posted", PROCESSING_UPLOAD: "uploading…", rendering: "preparing clean version…", uploading: "uploading…", queued: "queued…"})[c.tiktok_status] || c.tiktok_status)}</span></div>` : ""}
       <div class="small stamp">${c.made_at ? `🎬 Made ${stamp(c.made_at)}` : "🎬 Not made yet"} <span class="muted">· moment ${stamp(c.detected_at)}</span></div>
       <div style="margin:6px 0"><span class="status ${c.status}">${esc(c.status)}</span>
         ${c.stage ? `<span class="small muted"> ${esc(c.stage)}</span>` : ""}</div>
@@ -442,6 +443,8 @@ async function loadClips() {
         ${c.status === "draft" ? `<button class="primary" data-act="approve">Schedule</button><button class="ghost" data-act="undraft">Back to Ready</button>` : ""}
         ${c.status === "ready" ? `<button class="primary" data-act="approve">Schedule</button><button data-act="approve-now">Post now</button><button class="ghost" data-act="edit">Edit title</button><button class="ghost danger" data-act="reject">Reject</button>` : ""}
         ${hasVideo && !["scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="adjust">✂ Adjust timing</button>` : ""}
+        ${hasVideo && ["ready", "draft", "scheduled", "published"].includes(c.status) ? `<button class="ghost" data-act="tiktok">📱 ${c.tiktok_publish_id ? "Send to TikTok again" : "Send to TikTok"}</button>` : ""}
+        ${c.tiktok_status ? `<button class="ghost" data-act="ttcaption">Copy TikTok caption</button>` : ""}
         ${hasVideo ? `<a href="/api/clips/${c.id}/video" download><button class="ghost">Download</button></a>` : ""}
         ${["failed", "rejected"].includes(c.status) ? `<button class="ghost" data-act="retry">Retry</button><button data-act="force" title="${hasVideo ? "Move to Ready anyway" : "Re-edit and skip the critic's veto"}">Force through</button>` : ""}
         <button class="ghost danger" data-act="delete">Delete</button>
@@ -508,6 +511,12 @@ $("#clips").addEventListener("click", async (e) => {
       if (r.drafted) toast("YouTube's upload limit is reached - saved to Drafts, it'll upload automatically");
     }
     if (act === "draft") { await api(`/api/clips/${id}/draft`, { method: "POST" }); toast("Saved to Drafts"); }
+    if (act === "tiktok") { await api(`/api/clips/${id}/tiktok`, { method: "POST" }); toast("Sending a clean version to your TikTok inbox…"); }
+    if (act === "ttcaption") {
+      const { caption } = await api(`/api/clips/${id}/tiktok-caption`);
+      try { await navigator.clipboard.writeText(caption); toast("Caption copied - paste it in TikTok"); }
+      catch { window.prompt("Copy this caption for TikTok:", caption); }
+    }
     if (act === "undraft") await api(`/api/clips/${id}/undraft`, { method: "POST" });
     if (act === "star") await api(`/api/clips/${id}/star`, { method: "POST", body: { starred: !b.classList.contains("on") } });
     if (act === "approve-now") {
@@ -746,6 +755,7 @@ const SETTINGS_HELP = {
   compilation_time: ["Compilation time", "e.g. 6 PM (in your Schedule time zone)"],
   compilation_size: ["Clips in the compilation", "Top N clips of the week, counted down"],
   title_testing: ["Title testing", "If a Short is underperforming after a day, try its alternative title and keep whichever does better"],
+  tiktok_with_youtube: ["Send to TikTok with YouTube", "When a clip goes to YouTube, also send a clean (no watermark) version to your TikTok inbox"],
   auto_upload_drafts: ["Auto-upload Drafts", "Upload Drafts automatically (starred first) whenever YouTube accepts uploads"],
   draft_retry_minutes: ["Drafts · retry every (minutes)", "While YouTube's upload limit is hit, wait this long between tries"],
   smart_posting: ["Smart posting times", "Schedule uploads into your best-performing hours (see the Schedule tab)"],

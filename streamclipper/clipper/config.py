@@ -54,6 +54,10 @@ def has_twitch_api() -> bool:
     return bool(env("TWITCH_CLIENT_ID") and env("TWITCH_CLIENT_SECRET"))
 
 
+def has_tiktok() -> bool:
+    return bool(env("TIKTOK_CLIENT_KEY") and env("TIKTOK_CLIENT_SECRET"))
+
+
 def has_youtube() -> bool:
     return bool(env("YOUTUBE_CLIENT_ID") and env("YOUTUBE_CLIENT_SECRET") and env("YOUTUBE_REFRESH_TOKEN"))
 
@@ -103,6 +107,7 @@ DEFAULT_SETTINGS = {
     "auto_publish": False,  # False = clips wait in "Ready" for your approval on the dashboard
     "schedule_gap_min": 90,  # spacing between scheduled uploads
     "smart_posting": True,
+    "tiktok_with_youtube": True,  # also send each clip to your TikTok inbox when it goes to YouTube (if TikTok is connected)
     "auto_upload_drafts": True,  # upload Drafts automatically (starred first) whenever YouTube accepts uploads
     "draft_retry_minutes": 60,  # while YouTube refuses (upload limit), wait this long between tries
     "title_testing": True,  # swap an underperforming Short's title after a day, keep whichever does better  # schedule into the hours your clips do best (see the Schedule tab)
