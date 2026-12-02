@@ -775,7 +775,9 @@ const SETTINGS_HELP = {
   work_hours: ["Editing hours", "When heavy editing may run, e.g. 23:00-09:00, 12:00-13:00. Blank = any time. Recording continues outside these hours."],
   ai_quick_check: ["Quick AI check first", "A cheap text-only look (transcript + chat, no frames) before the full review; drops spikes with nothing in them. Force through skips it."],
   moment_frames: ["Frames for the moment finder", "Fewer = cheaper; 6 is a good balance"],
-  critic_frames: ["Frames for the critic", "Fewer = cheaper; 5 is a good balance"],
+  critic_frames: ["Frames for the critic", "Fewer = cheaper; 3 = opening, middle and end"],
+  critic_low_effort: ["Low-effort critic (cheaper)", "On = the critic thinks less (cheaper). Off = more careful scoring. Switch any time."],
+  reedit_within: ["Re-edit only if within (points)", "A clip is only re-cut when the critic scored it this close to your minimum; lower scores stop after one check"],
   low_priority: ["Low CPU priority", "Edit at idle priority and leave half the cores free, so your games and apps come first"],
 };
 async function loadStorage() {

@@ -251,6 +251,10 @@ class Pipeline:
                 db.update_clip(cid, status="ready", stage=None, title=c.better_title or title)
                 db.log(f"clip #{cid} passed ({c.overall}/10): {c.better_title or title}", channel=clip["channel"])
                 return
+            if c.overall < float(cfg["min_score"]) - float(cfg["reedit_within"]):
+                db.log(f"clip #{cid}: scored {c.overall}/10 - too far below {cfg['min_score']:g} to be worth a re-cut",
+                       channel=clip["channel"])
+                break  # hopeless: don't spend another render + critic call on it
             if not (c.start_shift or c.end_shift or c.better_title):
                 break  # critic has no actionable fix - no point re-cutting
             start = max(0.0, start + c.start_shift)

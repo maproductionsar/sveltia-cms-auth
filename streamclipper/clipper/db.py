@@ -110,6 +110,11 @@ with _lock:
     _conn.executescript(SCHEMA)
     # migrations for databases created by older versions
     _cols = {r[1] for r in _conn.execute("PRAGMA table_info(clips)").fetchall()}
+    # one-time: critic frames 5 -> 3 (the Settings page stores every field, so the new default alone
+    # wouldn't reach existing installs); if you change it back afterwards, that sticks
+    if not _conn.execute("SELECT 1 FROM settings WHERE key='_migr_critic_frames_3'").fetchone():
+        _conn.execute("UPDATE settings SET value='3' WHERE key='critic_frames' AND value='5'")
+        _conn.execute("INSERT INTO settings(key, value) VALUES('_migr_critic_frames_3', '1')")
     if "made_at" not in _cols:
         _conn.execute("ALTER TABLE clips ADD COLUMN made_at REAL")
         _conn.execute("UPDATE clips SET made_at = updated_at WHERE output_path IS NOT NULL")

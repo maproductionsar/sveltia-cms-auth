@@ -116,5 +116,7 @@ DEFAULT_SETTINGS = {
     "low_priority": True,  # edit at idle CPU priority so your own apps come first
     "ai_quick_check": True,  # cheap text-only check before the full frames call; drops spikes with nothing in them
     "moment_frames": 6,  # frames the moment finder looks at
-    "critic_frames": 5,  # frames the critic looks at
+    "critic_frames": 3,  # frames the critic looks at (start, middle, end)
+    "critic_low_effort": True,  # cheaper critic: thinks less (switch off for more careful judging)
+    "reedit_within": 1.5,  # only re-cut a clip if the critic scored it within this many points of the minimum
 }

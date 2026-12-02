@@ -77,7 +77,7 @@ def score(path: Path, clip: dict, transcript: str, duration: float, streamer_nam
                         summary="Heuristic score from chat spike strength (no ANTHROPIC_API_KEY).",
                         fixes=[], start_shift=0, end_shift=0, better_title="")
     # the opening matters most (the hook), then spread the rest across the clip, ending near the end
-    head = [0.0, 0.8][:max(1, frames - 1)]
+    head = [0.0] if frames <= 3 else [0.0, 0.8][:max(1, frames - 1)]  # 3 frames: opening, middle, end
     rest = max(1, frames - len(head))
     times = head + [min(duration - 0.3, 1.5 + (duration - 1.8) * (i + 1) / rest) for i in range(rest)]
     rules = "\n".join(f"- {r}" for r in db.active_rules()) or "- (none yet)"
@@ -87,5 +87,6 @@ def score(path: Path, clip: dict, transcript: str, duration: float, streamer_nam
             f"Length: {duration:.1f}s. Transcript of the clip:\n{transcript or '(no speech)'}\n")},
         *ai.frames_content(path, times, width=360),
     ]
-    return ai.ask(SYSTEM.format(rules=rules), content, Critique, effort="medium", step="critic",
+    effort = "low" if db.setting("critic_low_effort") else "medium"
+    return ai.ask(SYSTEM.format(rules=rules), content, Critique, effort=effort, step="critic",
                   clip_id=clip.get("id"))
