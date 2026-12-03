@@ -518,7 +518,8 @@ async function loadClips() {
   if ($("#clip-score").value) qs.set("min_score", $("#clip-score").value);
   qs.set("sort", $("#clip-sort").value);
   const clips = await api(`/api/clips?${qs}`);
-  const sig = JSON.stringify([clips.map((c) => [c.id, c.status, c.stage, c.updated_at]), adjust]);
+  const sig = JSON.stringify([clips.map((c) => [c.id, c.status, c.stage, c.updated_at]),
+                              Object.entries(adjust).map(([k, a]) => [k, a.open, a.busy])]);
   if (sig === clipSig) return;
   clipSig = sig;
   const grid = $("#clips");
@@ -534,7 +535,7 @@ async function loadClips() {
     const when = c.status === "scheduled" ? `goes live ${stamp(c.publish_at)}` : ago(c.detected_at);
     const a = adjust[c.id];
     const sig = JSON.stringify([c.status, c.stage, c.updated_at, c.error, c.starred, c.comment, c.title, c.tiktok_status, c.thumb_status, c.views, c.title_test,
-                                a && a.open ? [a.start, a.end, a.busy] : 0, capEdit[c.id] ? [capEdit[c.id].busy, Object.keys(capEdit[c.id].fixes || {}).length] : 0]);
+                                a && a.open ? [a.busy] : 0, capEdit[c.id] ? [capEdit[c.id].busy, Object.keys(capEdit[c.id].fixes || {}).length] : 0]);
     return { key: String(c.id), sig, html: `<div class="card clip" data-id="${c.id}">
       ${hasVideo ? `<video src="/api/clips/${c.id}/video?v=${c.updated_at}" controls preload="metadata" playsinline></video>`
                  : `<div class="novideo">${esc(c.stage || c.status)}…</div>`}
@@ -572,6 +573,7 @@ async function loadClips() {
         <button class="ghost danger" data-act="delete">Delete</button>
       </div>${adjustPanel(c.id)}${capPanel(c.id)}</div>` };
   }));
+  initTimelines();
 }
 
 // ---- per-clip caption editing (fix spelling, re-render, no AI) ----
@@ -636,41 +638,138 @@ $("#clips").addEventListener("change", (e) => {
   const s = capEdit[el.closest(".clip").dataset.id]; if (s) s.remember = el.checked;
 });
 
-// ---- per-clip timing adjust (re-render only, no AI) ----
+// ---- per-clip timing: a timeline with in/out brackets (re-render only, no AI) ----
 const adjust = {}; // clipId -> {open, start, end, dur, orig: {start, end}, busy}
 const sec = (v) => `${v.toFixed(1)}s`;
 function adjustPanel(id) {
   const a = adjust[id];
   if (!a || !a.open) return "";
-  const btns = (which) => [-2, -1, -0.5, 0.5, 1, 2].map((d) =>
-    `<button class="ghost nb" data-act="nudge" data-which="${which}" data-d="${d}">${d > 0 ? "+" : "−"}${Math.abs(d)}s</button>`).join("");
-  const changed = a.start !== a.orig.start || a.end !== a.orig.end;
-  return `<div class="adjust">
-    <div class="adj-row"><b>Start</b><span class="adj-val">${sec(a.start)}</span><div class="nbs">${btns("start")}</div>
-      <span class="hint">− = start earlier</span></div>
-    <div class="adj-row"><b>End</b><span class="adj-val">${sec(a.end)}</span><div class="nbs">${btns("end")}</div>
-      <span class="hint">+ = end later</span></div>
-    <div class="adj-foot"><span class="muted small">Length ${sec(a.end - a.start)} · recording is ${sec(a.dur)}</span>
-      ${changed ? `<button class="ghost" data-act="reset">Undo</button>` : ""}
-      <button class="primary" data-act="recut" ${changed && !a.busy ? "" : "disabled"}>${a.busy ? "Re-rendering…" : "Re-render (no AI credits)"}</button></div>
+  const nudge = (which) => [-0.5, -0.1, 0.1, 0.5].map((d) =>
+    `<button class="ghost nb" data-act="nudge" data-which="${which}" data-d="${d}">${d > 0 ? "+" : "−"}${Math.abs(d)}</button>`).join("");
+  return `<div class="adjust tl" data-tl="${id}">
+    <video class="tl-video" src="/api/clips/${id}/source" preload="metadata" playsinline></video>
+    <div class="tl-track">
+      <img class="tl-strip" src="/api/clips/${id}/filmstrip" alt="" draggable="false">
+      <canvas class="tl-loud"></canvas>
+      <div class="tl-shade tl-shade-l"></div><div class="tl-shade tl-shade-r"></div>
+      <div class="tl-sel"><div class="tl-h tl-in" title="Drag the start"></div><div class="tl-h tl-out" title="Drag the end"></div></div>
+      <div class="tl-head"></div>
+    </div>
+    <div class="tl-info"><span>IN <b class="tl-vin"></b></span><span class="tl-len"></span><span>OUT <b class="tl-vout"></b></span></div>
+    <div class="tl-ctl">
+      <button data-act="tlplay">▶ Play cut</button>
+      <button class="ghost" data-act="tlsetin" title="Set the start at the playhead (I)">[ Set IN</button>
+      <button class="ghost" data-act="tlsetout" title="Set the end at the playhead (O)">Set OUT ]</button>
+    </div>
+    <div class="tl-fine"><span class="small muted">Fine-tune IN</span><div class="nbs">${nudge("start")}</div></div>
+    <div class="tl-fine"><span class="small muted">Fine-tune OUT</span><div class="nbs">${nudge("end")}</div></div>
+    <div class="adj-foot"><span class="muted small">Drag the yellow brackets · tap the strip to look around · the bar shows loudness, so fights stand out</span>
+      <button class="ghost" data-act="reset">Undo</button>
+      <button class="primary" data-act="recut" ${a.busy ? "disabled" : ""}>${a.busy ? "Re-rendering…" : "Re-render (no AI credits)"}</button></div>
   </div>`;
 }
+
+function tlUpdate(id) {
+  const a = adjust[id], el = document.querySelector(`[data-tl="${id}"]`);
+  if (!a || !el) return;
+  const pct = (t) => `${(100 * t / a.dur).toFixed(3)}%`;
+  el.querySelector(".tl-sel").style.left = pct(a.start);
+  el.querySelector(".tl-sel").style.width = pct(a.end - a.start);
+  el.querySelector(".tl-shade-l").style.width = pct(a.start);
+  el.querySelector(".tl-shade-r").style.left = pct(a.end);
+  el.querySelector(".tl-vin").textContent = sec(a.start);
+  el.querySelector(".tl-vout").textContent = sec(a.end);
+  el.querySelector(".tl-len").textContent = `length ${sec(a.end - a.start)}`;
+  const changed = Math.abs(a.start - a.orig.start) > 0.01 || Math.abs(a.end - a.orig.end) > 0.01;
+  const recut = el.querySelector('[data-act="recut"]');
+  if (recut && !a.busy) recut.disabled = !changed;
+  el.querySelector('[data-act="reset"]').hidden = !changed;
+}
+function tlHead(id) {
+  const a = adjust[id], el = document.querySelector(`[data-tl="${id}"]`);
+  if (!a || !el) return;
+  el.querySelector(".tl-head").style.left = `${(100 * el.querySelector(".tl-video").currentTime / a.dur).toFixed(3)}%`;
+}
+function tlSet(id, which, t) {
+  const a = adjust[id];
+  t = Math.round(t * 10) / 10;
+  if (which === "start") a.start = Math.min(Math.max(0, t), a.end - 2);
+  else a.end = Math.max(Math.min(a.dur, t), a.start + 2);
+  tlUpdate(id);
+}
+async function tlLoudness(id, el) {
+  try {
+    const { per_sec: v } = await api(`/api/clips/${id}/loudness`);
+    const c = el.querySelector(".tl-loud"), w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1;
+    c.width = w * dpr; c.height = h * dpr;
+    const g = c.getContext("2d");
+    g.scale(dpr, dpr);
+    const bw = w / v.length;
+    v.forEach((x, i) => {
+      g.fillStyle = x > 0.75 ? "#ff5a4e" : x > 0.5 ? "#ffb020" : "rgba(255,255,255,.55)";
+      g.fillRect(i * bw, h - x * h, Math.max(1, bw - 0.5), x * h);
+    });
+  } catch {}
+}
+function initTimelines() {
+  document.querySelectorAll("[data-tl]").forEach((el) => {
+    if (el.dataset.ready) return;
+    el.dataset.ready = "1";
+    const id = +el.dataset.tl, a = adjust[id], v = el.querySelector(".tl-video"), track = el.querySelector(".tl-track");
+    tlUpdate(id); tlLoudness(id, el);
+    v.addEventListener("loadedmetadata", () => { v.currentTime = a.start; tlHead(id); });
+    v.addEventListener("timeupdate", () => {
+      tlHead(id);
+      if (a.playingCut && v.currentTime >= a.end) { v.pause(); a.playingCut = false; v.currentTime = a.end; }
+    });
+    const tAt = (x) => { const r = track.getBoundingClientRect(); return Math.min(a.dur, Math.max(0, (x - r.left) / r.width * a.dur)); };
+    let drag = null;
+    track.addEventListener("pointerdown", (e) => {
+      const h = e.target.closest(".tl-h");
+      drag = h ? (h.classList.contains("tl-in") ? "start" : "end") : "seek";
+      track.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      v.pause(); a.playingCut = false;
+      move(e);
+    });
+    const move = (e) => {
+      if (!drag) return;
+      const t = tAt(e.clientX);
+      if (drag !== "seek") { tlSet(id, drag, t); v.currentTime = drag === "start" ? a.start : a.end; }
+      else v.currentTime = t;
+      tlHead(id);
+    };
+    track.addEventListener("pointermove", move);
+    const up = () => { drag = null; };
+    track.addEventListener("pointerup", up);
+    track.addEventListener("pointercancel", up);
+  });
+}
 async function toggleAdjust(id) {
-  if (adjust[id]?.open) { adjust[id].open = false; clipSig = ""; return loadClips(); }
+  if (adjust[id]?.open) { delete adjust[id]; clipSig = ""; return loadClips(); }
   const t = await api(`/api/clips/${id}/timing`);
   adjust[id] = { open: true, start: t.start, end: t.end, dur: t.source_duration, orig: { start: t.start, end: t.end } };
-  clipSig = ""; loadClips();
+  clipSig = ""; await loadClips();
 }
 async function adjustAction(id, b) {
   const a = adjust[id];
   if (!a) return;
-  if (b.dataset.act === "nudge") {
-    const d = +b.dataset.d;
-    if (b.dataset.which === "start") a.start = Math.min(Math.max(0, +(a.start + d).toFixed(2)), a.end - 2);
-    else a.end = Math.max(Math.min(a.dur, +(a.end + d).toFixed(2)), a.start + 2);
-  } else if (b.dataset.act === "reset") {
-    a.start = a.orig.start; a.end = a.orig.end;
-  } else if (b.dataset.act === "recut") {
+  const el = document.querySelector(`[data-tl="${id}"]`), v = el && el.querySelector(".tl-video");
+  const act = b.dataset.act;
+  if (act === "nudge") {
+    const which = b.dataset.which;
+    tlSet(id, which, (which === "start" ? a.start : a.end) + +b.dataset.d);
+    if (v) { v.pause(); v.currentTime = which === "start" ? a.start : a.end; }
+  } else if (act === "tlsetin" || act === "tlsetout") {
+    if (v) tlSet(id, act === "tlsetin" ? "start" : "end", v.currentTime);
+  } else if (act === "tlplay") {
+    if (!v) return;
+    if (!v.paused && a.playingCut) { v.pause(); a.playingCut = false; return; }
+    v.currentTime = a.start; a.playingCut = true; v.play().catch(() => {});
+  } else if (act === "reset") {
+    a.start = a.orig.start; a.end = a.orig.end; tlUpdate(id);
+    if (v) v.currentTime = a.start;
+  } else if (act === "recut") {
     a.busy = true; clipSig = ""; loadClips();
     try {
       await api(`/api/clips/${id}/recut`, { method: "POST", body: { start: a.start, end: a.end } });
@@ -679,8 +778,16 @@ async function adjustAction(id, b) {
     } catch { a.busy = false; }
     clipSig = ""; return loadClips();
   }
-  clipSig = ""; loadClips();
 }
+// Premiere-style keys on a computer: I / O set the in/out at the playhead, space plays the cut
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey) return;
+  const el = document.querySelector("[data-tl]"); if (!el) return;
+  const id = +el.dataset.tl, map = { i: "tlsetin", o: "tlsetout", " ": "tlplay" };
+  const act = map[e.key.toLowerCase()]; if (!act) return;
+  e.preventDefault();
+  adjustAction(id, { dataset: { act } });
+});
 
 $("#clips").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
@@ -690,7 +797,7 @@ $("#clips").addEventListener("click", async (e) => {
   if (act === "captions") { await toggleCaptions(+id); return; }
   if (["capsave", "capclose", "capforget"].includes(act)) { await captionAction(+id, b); return; }
   if (act === "approve") { openSchedule(+id, b); return; }
-  if (act === "nudge" || act === "recut" || act === "reset") { await adjustAction(+id, b); return; }
+  if (["nudge", "recut", "reset", "tlplay", "tlsetin", "tlsetout"].includes(act)) { await adjustAction(+id, b); return; }
   b.disabled = true;
   try {
     if (act === "draft") { await api(`/api/clips/${id}/draft`, { method: "POST" }); toast("Saved to Drafts"); }

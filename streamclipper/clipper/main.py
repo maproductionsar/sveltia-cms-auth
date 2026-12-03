@@ -545,6 +545,56 @@ def clip_timing(cid: int):
     return {"start": c["start"], "end": c["end"], "source_duration": probe_duration(Path(c["source_path"]))}
 
 
+def _source(cid: int) -> Path:
+    c = db.get_clip(cid)
+    if not c or not c.get("source_path") or not Path(c["source_path"]).exists():
+        raise HTTPException(404, "the original recording for this clip is gone")
+    return Path(c["source_path"])
+
+
+@app.get("/api/clips/{cid}/source")
+def clip_source(cid: int):
+    """The full original recording, for the timeline editor's preview."""
+    return FileResponse(_source(cid), media_type="video/mp4")
+
+
+@app.get("/api/clips/{cid}/filmstrip")
+def clip_filmstrip(cid: int):
+    """A strip of thumbnails across the whole recording (made once, then cached in the clip folder)."""
+    src = _source(cid)
+    out = src.parent / "filmstrip.jpg"
+    if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
+        from .moments import probe_duration
+
+        n = 16
+        dur = max(1.0, probe_duration(src))
+        schedule.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", src.name, "-vf",
+                      f"fps={n / dur:.5f},scale=160:90:force_original_aspect_ratio=increase,crop=160:90,tile={n}x1",
+                      "-frames:v", "1", "-q:v", "5", out.name], cwd=src.parent, timeout=180)
+        if not out.exists():
+            raise HTTPException(500, "couldn't make the filmstrip")
+    return FileResponse(out, media_type="image/jpeg")
+
+
+@app.get("/api/clips/{cid}/loudness")
+def clip_loudness(cid: int):
+    """Loudness per second (0-1), so fights and big moments stand out on the timeline."""
+    from .moments import loudness_per_sec, probe_duration
+
+    src = _source(cid)
+    cache = src.parent / "loudness.json"
+    if cache.exists() and cache.stat().st_mtime >= src.stat().st_mtime:
+        return json.loads(cache.read_text())
+    per = loudness_per_sec(src)
+    dur = int(probe_duration(src)) + 1
+    raw = [per.get(s, -70.0) for s in range(dur)]
+    lo_v, hi_v = -50.0, max([v for v in raw if v > -70] or [-10.0])
+    vals = [round(min(1.0, max(0.0, (v - lo_v) / max(1.0, hi_v - lo_v))), 3) for v in raw]
+    data = {"per_sec": vals}
+    cache.write_text(json.dumps(data))
+    return data
+
+
 class RecutIn(BaseModel):
     start: float
     end: float

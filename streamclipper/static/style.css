@@ -160,3 +160,24 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .capedit input.cap-in.edited { border-color: var(--warn); }
 .capedit label { display: grid; gap: 4px; }
 .capedit .cap-remember { display: flex; gap: 8px; align-items: center; }
+/* timing timeline (in/out brackets) */
+.tl .tl-video { width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 8px; display: block; }
+.tl-track { position: relative; height: 64px; margin: 4px 12px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.tl-strip { position: absolute; inset: 0 0 18px 0; width: 100%; height: 46px; object-fit: fill; border-radius: 6px; pointer-events: none; }
+.tl-loud { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 16px; pointer-events: none; }
+.tl-shade { position: absolute; top: 0; height: 46px; background: rgba(0,0,0,.62); pointer-events: none; }
+.tl-shade-l { left: 0; border-radius: 6px 0 0 6px; }
+.tl-shade-r { right: 0; border-radius: 0 6px 6px 0; }
+.tl-sel { position: absolute; top: -3px; height: 52px; border: 3px solid #ffd60a; border-left-width: 0; border-right-width: 0;
+  border-radius: 4px; box-sizing: border-box; pointer-events: none; }
+.tl-h { position: absolute; top: -3px; width: 16px; height: 52px; background: #ffd60a; pointer-events: auto; cursor: ew-resize; touch-action: none; }
+.tl-h::after { content: ""; position: absolute; left: 6px; top: 16px; width: 4px; height: 20px; border-radius: 2px; background: rgba(0,0,0,.55); }
+.tl-in { left: -16px; border-radius: 6px 0 0 6px; }
+.tl-out { right: -16px; border-radius: 0 6px 6px 0; }
+.tl-head { position: absolute; top: -6px; width: 2px; height: 70px; background: #fff; box-shadow: 0 0 4px rgba(0,0,0,.8); pointer-events: none; transform: translateX(-1px); }
+.tl-info { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; font-size: 13px; padding: 0 2px; }
+.tl-info .tl-len { color: var(--muted); }
+.tl-ctl { display: flex; gap: 6px; flex-wrap: wrap; }
+.tl-ctl button { flex: 1; min-width: 90px; }
+.tl-fine { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+.tl-fine .small { white-space: nowrap; }

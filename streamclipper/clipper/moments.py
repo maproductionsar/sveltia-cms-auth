@@ -60,18 +60,16 @@ def transcribe(path: Path) -> dict:
     return {"segments": segments, "words": words}
 
 
-def audio_activity(source: Path, lo: float, hi: float) -> tuple[str, list[float]]:
-    """Per-second loudness of the recording -> where the loud action is (gunfire, explosions, crashes, yelling).
-    Returns (a short text timeline for the AI, the loudest moments). Plain ffmpeg, no AI credits."""
+def loudness_per_sec(source: Path, lo: float = 0.0, hi: float = 1e6) -> dict[int, float]:
+    """Momentary loudness (LUFS) for each second of the recording between lo and hi. Plain ffmpeg."""
     import re
-    import statistics
 
     try:
         r = schedule.run(["ffmpeg", "-hide_banner", "-nostats", "-ss", f"{lo:.2f}", "-t", f"{max(1.0, hi - lo):.2f}",
                           "-i", str(source), "-vn", "-af", "ebur128=metadata=1,ametadata=print:key=lavfi.r128.M",
                           "-f", "null", "-"], capture_output=True, text=True, timeout=120)
     except Exception:  # noqa: BLE001
-        return "", []
+        return {}
     per_sec: dict[int, float] = {}
     pts = None
     for line in r.stderr.splitlines():
@@ -83,6 +81,15 @@ def audio_activity(source: Path, lo: float, hi: float) -> tuple[str, list[float]
         if m and pts is not None:
             sec = int(lo + pts)
             per_sec[sec] = max(per_sec.get(sec, -120.0), float(m.group(1)))
+    return per_sec
+
+
+def audio_activity(source: Path, lo: float, hi: float) -> tuple[str, list[float]]:
+    """Per-second loudness of the recording -> where the loud action is (gunfire, explosions, crashes, yelling).
+    Returns (a short text timeline for the AI, the loudest moments). Plain ffmpeg, no AI credits."""
+    import statistics
+
+    per_sec = loudness_per_sec(source, lo, hi)
     vals = [v for v in per_sec.values() if v > -70]
     if len(vals) < 5:
         return "", []
