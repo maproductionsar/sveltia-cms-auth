@@ -12,6 +12,9 @@ EMOJI = {":clapper:": "🎬", ":rocket:": "🚀", ":bar_chart:": "📊", ":white
          ":rotating_light:": "🚨", ":tv:": "📺", ":warning:": "⚠️", ":trophy:": "🏆", ":movie_camera:": "🎥"}
 
 
+DIVIDER = "━━━━━━━━━━━━━━━━━━━━"
+
+
 def to_discord(text: str) -> str:
     for code, emo in EMOJI.items():
         text = text.replace(code, emo)
@@ -45,7 +48,10 @@ async def slack(text: str, raw: bool = False) -> None:
                 db.log(f"slack post failed: {exc!r}", "warn")
         if d_url:
             try:
-                for part in _chunks(text if raw else to_discord(text)):  # Discord caps a message at 2000 characters
+                # a divider line starts each notification so they're easy to tell apart; copy-ready text
+                # (raw, e.g. a TikTok caption) is sent bare so a long-press copies only the caption
+                body = text if raw else DIVIDER + "\n" + to_discord(text)
+                for part in _chunks(body):  # Discord caps a message at 2000 characters
                     (await c.post(d_url, json={"content": part, "username": "StreamClipper",
                                                "allowed_mentions": {"parse": []}})).raise_for_status()
             except httpx.HTTPError as exc:
