@@ -60,6 +60,61 @@ def transcribe(path: Path) -> dict:
     return {"segments": segments, "words": words}
 
 
+def audio_activity(source: Path, lo: float, hi: float) -> tuple[str, list[float]]:
+    """Per-second loudness of the recording -> where the loud action is (gunfire, explosions, crashes, yelling).
+    Returns (a short text timeline for the AI, the loudest moments). Plain ffmpeg, no AI credits."""
+    import re
+    import statistics
+
+    try:
+        r = schedule.run(["ffmpeg", "-hide_banner", "-nostats", "-ss", f"{lo:.2f}", "-t", f"{max(1.0, hi - lo):.2f}",
+                          "-i", str(source), "-vn", "-af", "ebur128=metadata=1,ametadata=print:key=lavfi.r128.M",
+                          "-f", "null", "-"], capture_output=True, text=True, timeout=120)
+    except Exception:  # noqa: BLE001
+        return "", []
+    per_sec: dict[int, float] = {}
+    pts = None
+    for line in r.stderr.splitlines():
+        m = re.search(r"pts_time:([\d.]+)", line)
+        if m:
+            pts = float(m.group(1))
+            continue
+        m = re.search(r"lavfi\.r128\.M=(-?[\d.]+)", line)
+        if m and pts is not None:
+            sec = int(lo + pts)
+            per_sec[sec] = max(per_sec.get(sec, -120.0), float(m.group(1)))
+    vals = [v for v in per_sec.values() if v > -70]
+    if len(vals) < 5:
+        return "", []
+    base = statistics.median(vals)
+    level = {s: (2 if v >= base + 10 else 1 if v >= base + 5 else 0) for s, v in per_sec.items()}
+    ranges, cur = [], None
+    for s in sorted(level):
+        if level[s] and cur and s == cur[1] + 1:
+            cur = [cur[0], s, max(cur[2], level[s])]
+        elif level[s]:
+            if cur:
+                ranges.append(cur)
+            cur = [s, s, level[s]]
+        else:
+            if cur:
+                ranges.append(cur)
+            cur = None
+    if cur:
+        ranges.append(cur)
+    if not ranges:
+        return "steady volume throughout (no big bursts of action audio)", []
+    text = ", ".join(f"{a}-{b + 1}s {'VERY LOUD' if lv == 2 else 'loud'}" for a, b, lv in ranges)
+    peaks = sorted(per_sec, key=lambda s: per_sec[s], reverse=True)
+    picked: list[float] = []
+    for s in peaks:  # loudest moments, at least 6s apart
+        if all(abs(s - q) >= 6 for q in picked):
+            picked.append(s + 0.5)
+        if len(picked) == 2:
+            break
+    return text, picked
+
+
 def transcript_text(tr: dict, start: float = 0, end: float = 1e9) -> str:
     return "\n".join(f"[{s['s']:.1f}-{s['e']:.1f}] {s['text']}" for s in tr["segments"] if s["e"] >= start and s["s"] <= end)
 
@@ -104,8 +159,8 @@ def snap_to_speech(start: float, end: float, tr: dict, min_len: float, max_len: 
     end = min(duration, end)
     if end - start < min_len:
         end = min(duration, start + min_len)
-    if end - start > max_len:
-        end = start + max_len
+    if end - start > max_len:  # keep the ending (the payoff/reaction): trim from the front instead
+        start = end - max_len
     return round(start, 2), round(end, 2)
 
 
@@ -113,8 +168,13 @@ SYSTEM = """You are the clip editor for a short-form channel that posts the best
 (any game or category - gaming, Just Chatting, IRL, sports, etc).
 You get: a transcript of a stream recording with timestamps, the live chat at the moment chat exploded, \
 and frames from the recording. Chat spikes a few seconds AFTER the moment happened.
-Find the single best self-contained moment and return tight cut points. Look for the punchline: irony, a self-own, \
-an absurd in-game/IRL line, a big fail or clutch, and the streamer's reaction.
+Find the single best self-contained moment. Look for the punchline: irony, a self-own, an absurd in-game/IRL line, \
+a big fail or clutch, and the streamer's reaction.
+Cutting: tight means no dead air, NOT short. Keep everything the story needs to make sense to a stranger: the setup, \
+the whole fight/chase/engagement from its first shot or the moment it starts, and the payoff plus reaction. \
+Gameplay action often has little or no speech, so use the audio activity timeline (loud = gunfire, explosions, \
+crashes, yelling) and the frames to see where the action starts and ends - never cut into or out of the middle \
+of a fight. If the fight is the story, the clip starts before the first loud burst.
 House rules learned from our own analytics (follow them):
 {rules}"""
 
@@ -148,7 +208,7 @@ def quick_check(tr: dict, trigger: dict, streamer: dict, spike_offset: float, cl
 def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_offset: float, cfg: dict,
                 clip_id: int | None = None) -> Moment:
     duration = probe_duration(source)
-    lo, hi = max(0.0, spike_offset - 45), min(duration, spike_offset + cfg["post_spike_sec"])
+    lo, hi = max(0.0, spike_offset - 70), min(duration, spike_offset + cfg["post_spike_sec"])  # fights start early
 
     def fallback(reason: str) -> Moment:
         s, e = snap_to_speech(max(0.0, spike_offset - 14), spike_offset + 1, tr, cfg["min_clip_sec"],
@@ -169,7 +229,10 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
 
     n = max(2, int(cfg.get("moment_frames", 6)))
     last = max(lo, min(hi, duration - 0.3))  # a frame exactly at the end of the file comes back empty
-    times = [lo + (last - lo) * i / (n - 1) for i in range(n)]
+    activity, loud = audio_activity(source, lo, last)
+    loud = [x for x in loud if lo <= x <= last][: max(0, n - 3)]
+    k = n - len(loud)  # same number of frames as before: a couple move onto the loudest action
+    times = sorted([lo + (last - lo) * i / (k - 1) for i in range(k)] + loud)
     rules = "\n".join(f"- {r}" for r in db.active_rules()) or "- (none yet)"
     from .decisions import title_examples
 
@@ -183,10 +246,11 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
             f"Recording length: {duration:.1f}s. Chat exploded at t={spike_offset:.1f}s "
             f"({trigger.get('ratio', '?')}x normal rate).\n"
             + (f"This recording is a Twitch clip viewers made, titled {trigger.get('clip_title')!r} with "
-               f"{trigger.get('views')} views - the moment is in it. Find the tightest version.\n"
+               f"{trigger.get('views')} views - the moment is in it. Trim dead air, but keep the whole story.\n"
                if trigger.get("source") == "twitch_clip" else "") +
             f"Chat at the spike:\n" + "\n".join(trigger.get("chat", [])[-30:]) + "\n\n"
             f"Transcript:\n{transcript_text(tr, lo - 10, hi) or '(no speech detected / transcription unavailable)'}\n\n"
+            + (f"Audio activity timeline (game + voice loudness, relative to this stream): {activity}\n\n" if activity else "") +
             f"Clip length must be between {cfg['min_clip_sec']} and {cfg['max_clip_sec']} seconds.")},
         *ai.frames_content(source, times),
     ]
