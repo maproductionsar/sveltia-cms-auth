@@ -542,7 +542,8 @@ def clip_timing(cid: int):
         raise HTTPException(404, "the original recording for this clip is gone")
     from .moments import probe_duration
 
-    return {"start": c["start"], "end": c["end"], "source_duration": probe_duration(Path(c["source_path"]))}
+    return {"start": c["start"], "end": c["end"], "cuts": c.get("cuts"),
+            "source_duration": probe_duration(Path(c["source_path"]))}
 
 
 def _source(cid: int) -> Path:
@@ -598,6 +599,7 @@ def clip_loudness(cid: int):
 class RecutIn(BaseModel):
     start: float
     end: float
+    keep: list[list[float]] | None = None  # parts to keep, when you've cut pieces out of the middle
 
 
 @app.post("/api/clips/{cid}/recut")
@@ -615,13 +617,25 @@ async def recut(cid: int, body: RecutIn):
     start, end = max(0.0, body.start), min(dur, body.end)
     if end - start < 2:
         raise HTTPException(400, "a clip needs to be at least 2 seconds long")
+    keep = None
+    if body.keep:
+        keep = sorted([round(max(start, a), 2), round(min(end, b), 2)] for a, b in body.keep if b - a >= 0.2)
+        keep = [k for k in keep if k[1] - k[0] >= 0.2]
+        if any(keep[i][0] < keep[i - 1][1] - 0.01 for i in range(1, len(keep))):
+            raise HTTPException(400, "the parts overlap")
+        if sum(b - a for a, b in keep) < 2:
+            raise HTTPException(400, "keep at least 2 seconds")
+        if len(keep) <= 1:
+            keep = None
+        else:
+            start, end = keep[0][0], keep[-1][1]
     prev_status = c["status"]
     timing.record_adjustment(c, round(start, 2), round(end, 2))  # learn from it (no AI)
     db.update_clip(cid, status="processing", stage="re-cutting with your timing", error=None)
 
     async def run() -> None:
         try:
-            await asyncio.to_thread(pipeline.recut_sync, cid, round(start, 2), round(end, 2))
+            await asyncio.to_thread(pipeline.recut_sync, cid, round(start, 2), round(end, 2), keep)
             if prev_status == "draft":
                 db.update_clip(cid, status="draft")  # a re-cut draft stays in Drafts
         except Exception as exc:  # noqa: BLE001 - keep the previous version
@@ -646,6 +660,9 @@ def get_captions(cid: int):
     tr = _editable_transcript(c)
     words = editor.apply_fixes(tr["words"])  # show what's actually on screen
     groups = editor.caption_groups(words, float(c["start"] or 0), float(c["end"] or 0))
+    if c.get("cuts"):  # hide lines from parts you cut out
+        inside = lambda w: any(a <= (w["s"] + w["e"]) / 2 < b for a, b in c["cuts"])  # noqa: E731
+        groups = [g for g in groups if any(inside(words[i]) for i in g)]
     return {"groups": [{"id": ",".join(map(str, g)), "text": " ".join(words[i]["w"] for i in g)} for g in groups],
             "hook": c.get("hook") or "", "fixes": editor.caption_fixes()}
 

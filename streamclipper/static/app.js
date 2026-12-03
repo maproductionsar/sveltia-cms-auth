@@ -652,6 +652,7 @@ function adjustPanel(id) {
       <img class="tl-strip" src="/api/clips/${id}/filmstrip" alt="" draggable="false">
       <canvas class="tl-loud"></canvas>
       <div class="tl-shade tl-shade-l"></div><div class="tl-shade tl-shade-r"></div>
+      <div class="tl-marks"></div>
       <div class="tl-sel"><div class="tl-h tl-in" title="Drag the start"></div><div class="tl-h tl-out" title="Drag the end"></div></div>
       <div class="tl-head"></div>
     </div>
@@ -661,12 +662,38 @@ function adjustPanel(id) {
       <button class="ghost" data-act="tlsetin" title="Set the start at the playhead (I)">[ Set IN</button>
       <button class="ghost" data-act="tlsetout" title="Set the end at the playhead (O)">Set OUT ]</button>
     </div>
+    <div class="tl-ctl">
+      <button class="ghost" data-act="tlsplit" title="Cut the clip at the playhead (S)">✂ Split here</button>
+      <button class="ghost" data-act="tlpart" title="Skip or keep the part under the playhead (X)">🗑 Remove this part</button>
+    </div>
     <div class="tl-fine"><span class="small muted">Fine-tune IN</span><div class="nbs">${nudge("start")}</div></div>
     <div class="tl-fine"><span class="small muted">Fine-tune OUT</span><div class="nbs">${nudge("end")}</div></div>
-    <div class="adj-foot"><span class="muted small">Drag the yellow brackets · tap the strip to look around · the bar shows loudness, so fights stand out</span>
+    <div class="adj-foot"><span class="muted small">Drag the yellow brackets · tap the strip to look around · ✂ Split, then remove a part to skip it (captions follow) · the bar shows loudness, so fights stand out</span>
       <button class="ghost" data-act="reset">Undo</button>
       <button class="primary" data-act="recut" ${a.busy ? "disabled" : ""}>${a.busy ? "Re-rendering…" : "Re-render (no AI credits)"}</button></div>
   </div>`;
+}
+
+// parts = the pieces between IN, your splits and OUT; removed parts are skipped
+function tlParts(a) {
+  const b = [a.start, ...a.splits.filter((s) => s > a.start + 0.05 && s < a.end - 0.05), a.end];
+  return b.slice(1).map((e, i) => {
+    const s = b[i], mid = (s + e) / 2;
+    return { s, e, removed: a.removed.some(([x, y]) => mid > x && mid < y) };
+  });
+}
+const tlKept = (a) => tlParts(a).filter((p) => !p.removed);
+function tlPartAt(a, t) { return tlParts(a).find((p) => t >= p.s && t < p.e); }
+function tlButtons(id) {
+  const a = adjust[id], el = document.querySelector(`[data-tl="${id}"]`);
+  if (!a || !el) return;
+  const t = el.querySelector(".tl-video").currentTime;
+  const onSplit = a.splits.find((s) => Math.abs(s - t) < 0.25);
+  el.querySelector('[data-act="tlsplit"]').textContent = onSplit !== undefined ? "⨯ Remove split" : "✂ Split here";
+  const part = tlPartAt(a, t), parts = tlParts(a);
+  const pb = el.querySelector('[data-act="tlpart"]');
+  pb.disabled = !part || parts.length < 2;
+  pb.textContent = part && part.removed ? "↩ Keep this part" : "🗑 Remove this part";
 }
 
 function tlUpdate(id) {
@@ -679,16 +706,23 @@ function tlUpdate(id) {
   el.querySelector(".tl-shade-r").style.left = pct(a.end);
   el.querySelector(".tl-vin").textContent = sec(a.start);
   el.querySelector(".tl-vout").textContent = sec(a.end);
-  el.querySelector(".tl-len").textContent = `length ${sec(a.end - a.start)}`;
-  const changed = Math.abs(a.start - a.orig.start) > 0.01 || Math.abs(a.end - a.orig.end) > 0.01;
+  const kept = tlKept(a), cut = tlParts(a).length - kept.length;
+  el.querySelector(".tl-len").textContent = `length ${sec(kept.reduce((n, p) => n + p.e - p.s, 0))}${cut ? ` · ${cut} part${cut > 1 ? "s" : ""} cut` : ""}`;
+  el.querySelector(".tl-marks").innerHTML = tlParts(a).map((p) => p.removed
+      ? `<div class="tl-removed" style="left:${pct(p.s)};width:${pct(p.e - p.s)}"></div>` : "").join("")
+    + a.splits.filter((s) => s > a.start && s < a.end).map((s) => `<div class="tl-split" style="left:${pct(s)}"></div>`).join("");
+  const sig = (x) => JSON.stringify([x.start, x.end, tlKept(x).map((p) => [p.s, p.e])]);
+  const changed = sig(a) !== a.origSig;
   const recut = el.querySelector('[data-act="recut"]');
   if (recut && !a.busy) recut.disabled = !changed;
   el.querySelector('[data-act="reset"]').hidden = !changed;
+  tlButtons(id);
 }
 function tlHead(id) {
   const a = adjust[id], el = document.querySelector(`[data-tl="${id}"]`);
   if (!a || !el) return;
   el.querySelector(".tl-head").style.left = `${(100 * el.querySelector(".tl-video").currentTime / a.dur).toFixed(3)}%`;
+  tlButtons(id);
 }
 function tlSet(id, which, t) {
   const a = adjust[id];
@@ -718,10 +752,19 @@ function initTimelines() {
     const id = +el.dataset.tl, a = adjust[id], v = el.querySelector(".tl-video"), track = el.querySelector(".tl-track");
     tlUpdate(id); tlLoudness(id, el);
     v.addEventListener("loadedmetadata", () => { v.currentTime = a.start; tlHead(id); });
-    v.addEventListener("timeupdate", () => {
+    v.addEventListener("timeupdate", () => tlHead(id));
+    const watch = () => {
+      if (!a.playingCut || v.paused) return;
+      const t = v.currentTime, part = tlPartAt(a, t);
+      if (t >= a.end) { v.pause(); a.playingCut = false; v.currentTime = a.end; }
+      else if (part && part.removed) {
+        const next = tlParts(a).find((p) => p.s >= part.e && !p.removed);
+        if (next) v.currentTime = next.s; else { v.pause(); a.playingCut = false; }
+      }
       tlHead(id);
-      if (a.playingCut && v.currentTime >= a.end) { v.pause(); a.playingCut = false; v.currentTime = a.end; }
-    });
+      requestAnimationFrame(watch);
+    };
+    v.addEventListener("play", () => requestAnimationFrame(watch));
     const tAt = (x) => { const r = track.getBoundingClientRect(); return Math.min(a.dur, Math.max(0, (x - r.left) / r.width * a.dur)); };
     let drag = null;
     track.addEventListener("pointerdown", (e) => {
@@ -748,7 +791,17 @@ function initTimelines() {
 async function toggleAdjust(id) {
   if (adjust[id]?.open) { delete adjust[id]; clipSig = ""; return loadClips(); }
   const t = await api(`/api/clips/${id}/timing`);
-  adjust[id] = { open: true, start: t.start, end: t.end, dur: t.source_duration, orig: { start: t.start, end: t.end } };
+  const cuts = t.cuts || [];
+  const splits = [], removed = [];
+  cuts.forEach((c, i) => {
+    if (!i) return;
+    const prev = cuts[i - 1][1];
+    splits.push(prev);
+    if (c[0] - prev > 0.01) { splits.push(c[0]); removed.push([prev, c[0]]); }
+  });
+  adjust[id] = { open: true, start: t.start, end: t.end, dur: t.source_duration, splits, removed,
+                 orig: { start: t.start, end: t.end, splits: [...splits], removed: removed.map((r) => [...r]) } };
+  adjust[id].origSig = JSON.stringify([t.start, t.end, tlKept(adjust[id]).map((p) => [p.s, p.e])]);
   clipSig = ""; await loadClips();
 }
 async function adjustAction(id, b) {
@@ -766,13 +819,36 @@ async function adjustAction(id, b) {
     if (!v) return;
     if (!v.paused && a.playingCut) { v.pause(); a.playingCut = false; return; }
     v.currentTime = a.start; a.playingCut = true; v.play().catch(() => {});
+  } else if (act === "tlsplit") {
+    if (!v) return;
+    const t = Math.round(v.currentTime * 10) / 10, near = a.splits.findIndex((s) => Math.abs(s - v.currentTime) < 0.25);
+    if (near >= 0) {  // remove the split: the two parts merge (a removed part next to it comes back)
+      const s = a.splits[near];
+      a.splits.splice(near, 1);
+      a.removed = a.removed.filter(([x, y]) => !(Math.abs(x - s) < 0.01 || Math.abs(y - s) < 0.01));
+    } else if (t > a.start + 0.3 && t < a.end - 0.3) {
+      a.splits.push(t); a.splits.sort((x, y) => x - y);
+      a.removed = a.removed.flatMap(([x, y]) => (t > x && t < y ? [[x, t], [t, y]] : [[x, y]]));
+    } else toast("Move the playhead inside your clip to split it");
+    tlUpdate(id);
+  } else if (act === "tlpart") {
+    if (!v) return;
+    const part = tlPartAt(a, v.currentTime);
+    if (!part) return;
+    if (part.removed) a.removed = a.removed.filter(([x, y]) => !((part.s + part.e) / 2 > x && (part.s + part.e) / 2 < y));
+    else if (tlKept(a).length <= 1) return toast("Keep at least one part");
+    else a.removed.push([part.s, part.e]);
+    tlUpdate(id);
   } else if (act === "reset") {
-    a.start = a.orig.start; a.end = a.orig.end; tlUpdate(id);
+    a.start = a.orig.start; a.end = a.orig.end;
+    a.splits = [...a.orig.splits]; a.removed = a.orig.removed.map((r) => [...r]);
+    tlUpdate(id);
     if (v) v.currentTime = a.start;
   } else if (act === "recut") {
     a.busy = true; clipSig = ""; loadClips();
     try {
-      await api(`/api/clips/${id}/recut`, { method: "POST", body: { start: a.start, end: a.end } });
+      const kept = tlKept(a).map((p) => [p.s, p.e]);
+      await api(`/api/clips/${id}/recut`, { method: "POST", body: { start: a.start, end: a.end, keep: kept.length > 1 || tlParts(a).length > 1 ? kept : null } });
       toast("Re-rendering with your timing - the card updates when it's done");
       delete adjust[id];
     } catch { a.busy = false; }
@@ -783,7 +859,7 @@ async function adjustAction(id, b) {
 document.addEventListener("keydown", (e) => {
   if (e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey) return;
   const el = document.querySelector("[data-tl]"); if (!el) return;
-  const id = +el.dataset.tl, map = { i: "tlsetin", o: "tlsetout", " ": "tlplay" };
+  const id = +el.dataset.tl, map = { i: "tlsetin", o: "tlsetout", " ": "tlplay", s: "tlsplit", x: "tlpart" };
   const act = map[e.key.toLowerCase()]; if (!act) return;
   e.preventDefault();
   adjustAction(id, { dataset: { act } });
@@ -797,7 +873,7 @@ $("#clips").addEventListener("click", async (e) => {
   if (act === "captions") { await toggleCaptions(+id); return; }
   if (["capsave", "capclose", "capforget"].includes(act)) { await captionAction(+id, b); return; }
   if (act === "approve") { openSchedule(+id, b); return; }
-  if (["nudge", "recut", "reset", "tlplay", "tlsetin", "tlsetout"].includes(act)) { await adjustAction(+id, b); return; }
+  if (["nudge", "recut", "reset", "tlplay", "tlsetin", "tlsetout", "tlsplit", "tlpart"].includes(act)) { await adjustAction(+id, b); return; }
   b.disabled = true;
   try {
     if (act === "draft") { await api(`/api/clips/${id}/draft`, { method: "POST" }); toast("Saved to Drafts"); }

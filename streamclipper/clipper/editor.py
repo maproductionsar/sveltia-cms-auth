@@ -326,6 +326,48 @@ def missing_ffmpeg_features() -> list[str]:
     return missing
 
 
+def remap_words(words: list[dict], keep: list[list[float]]) -> list[dict]:
+    """Caption words after cutting: words in removed parts go, the rest move to their new time."""
+    out, offset = [], 0.0
+    for a, b in keep:
+        for w in words:
+            mid = (w["s"] + w["e"]) / 2
+            if a <= mid < b:
+                out.append({**w, "s": round(offset + max(0.0, w["s"] - a), 2),
+                            "e": round(offset + min(b - a, w["e"] - a), 2)})
+        offset += b - a
+    return out
+
+
+def remap_time(t: float | None, keep: list[list[float]]) -> float | None:
+    if t is None:
+        return None
+    offset = 0.0
+    for a, b in keep:
+        if a <= t < b:
+            return offset + (t - a)
+        offset += b - a
+    return None  # the moment was cut out
+
+
+def join_parts(source: Path, keep: list[list[float]], out: Path) -> Path:
+    """One video made of the kept parts of the recording, in order (frame-accurate, re-encoded fast)."""
+    source, out = Path(source).resolve(), Path(out).resolve()
+    graph, labels = [], []
+    for i, (a, b) in enumerate(keep):
+        graph.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}];"
+                     f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{i}];")
+        labels.append(f"[v{i}][a{i}]")
+    graph.append("".join(labels) + f"concat=n={len(keep)}:v=1:a=1[v][a]")
+    r = schedule.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source), "-filter_complex",
+                      "".join(graph), "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
+                      "-crf", "16", "-c:a", "aac", "-b:a", "192k", out.name], cwd=out.parent,
+                     capture_output=True, text=True, timeout=1200)
+    if r.returncode != 0:
+        raise RuntimeError(f"joining the parts failed: {r.stderr[-400:]}")
+    return out
+
+
 def render(source: Path, out: Path, start: float, end: float, cam: dict | None, words: list[dict],
            punch_at: float | None, hook: str = "", branded: bool = True, emphasis: list[str] | None = None) -> Path:
     source, out = Path(source).resolve(), Path(out).resolve()  # ffmpeg runs with cwd=out.parent

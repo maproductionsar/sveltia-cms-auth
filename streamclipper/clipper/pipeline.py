@@ -265,23 +265,48 @@ class Pipeline:
         db.update_clip(cid, status="rejected", stage=None, error="below the score threshold after all attempts")
         db.log(f"clip #{cid} rejected by critic", channel=clip["channel"])
 
-    def recut_sync(self, cid: int, start: float, end: float) -> None:
-        """Re-render with new cut points you chose. Reuses the saved transcript: no AI calls, no credits."""
-        clip = db.get_clip(cid)
+    def render_cut(self, clip: dict, out: Path, start: float, end: float, keep: list | None,
+                   branded: bool = True) -> float:
+        """Render the clip from its recording. `keep` = the parts to keep (in recording time) when you've cut
+        pieces out of the middle; captions and the punchline zoom move to match. Returns the clip length."""
         streamer = db.get_streamer(clip["streamer_id"]) or {"cam": None}
         src = Path(clip["source_path"])
         tr = clip.get("transcript") if isinstance(clip.get("transcript"), dict) else {"segments": [], "words": []}
-        punch = (clip.get("trigger") or {}).get("punch_at")
+        trig = clip.get("trigger") or {}
+        punch, words = trig.get("punch_at"), tr.get("words", [])
+        if keep and len(keep) > 1:
+            joined = editor.join_parts(src, keep, out.parent / "joined.mp4")
+            total = round(sum(b - a for a, b in keep), 3)
+            editor.render(joined, out, 0.0, total, streamer.get("cam"), editor.remap_words(words, keep),
+                          editor.remap_time(punch, keep), clip.get("hook") or "", branded=branded,
+                          emphasis=trig.get("emphasis"))
+            from .safety import remove
+
+            remove(joined)
+            return total
         if punch is not None and not (start <= punch <= end):
             punch = None
+        editor.render(src, out, start, end, streamer.get("cam"), words, punch, clip.get("hook") or "",
+                      branded=branded, emphasis=trig.get("emphasis"))
+        return end - start
+
+    def recut_sync(self, cid: int, start: float, end: float, keep: list | None | str = "saved") -> None:
+        """Re-render with cut points you chose. Reuses the saved transcript: no AI calls, no credits.
+        keep="saved" keeps any parts you cut out earlier (e.g. when only the captions changed)."""
+        clip = db.get_clip(cid)
+        if keep == "saved":
+            keep = clip.get("cuts") or None
+            if keep and (abs(keep[0][0] - start) > 0.05 or abs(keep[-1][1] - end) > 0.05):
+                keep = None  # in/out changed since the cuts were made
         out = CLIPS_DIR / str(cid) / f"short_cut{int(time.time())}.mp4"
-        editor.render(src, out, start, end, streamer.get("cam"), tr.get("words", []), punch, clip.get("hook") or "",
-                      emphasis=(clip.get("trigger") or {}).get("emphasis"))
-        issues = [i for i in critic.quality_gate(out, end - start + editor.end_card_seconds(), end - start)
+        length = self.render_cut(clip, out, start, end, keep)
+        issues = [i for i in critic.quality_gate(out, length + editor.end_card_seconds(), length)
                   if "silence" not in i]
         db.update_clip(cid, status="ready", stage=None, output_path=str(out), made_at=time.time(), start=start,
-                       end=end, error=("re-cut; quality gate: " + "; ".join(issues)) if issues else None)
-        db.log(f"clip #{cid} re-cut by you to {start:.1f}-{end:.1f}s ({end - start:.1f}s)", channel=clip["channel"])
+                       end=end, cuts=keep if keep and len(keep) > 1 else None,
+                       error=("re-cut; quality gate: " + "; ".join(issues)) if issues else None)
+        parts = f", {len(keep)} parts" if keep and len(keep) > 1 else ""
+        db.log(f"clip #{cid} re-cut by you to {start:.1f}-{end:.1f}s ({length:.1f}s{parts})", channel=clip["channel"])
 
     # ---------- TikTok ----------
 
@@ -294,12 +319,7 @@ class Pipeline:
         out = CLIPS_DIR / str(cid) / "tiktok.mp4"
         db.update_clip(cid, tiktok_status="rendering")
         if src and src.exists() and clip.get("end"):
-            streamer = db.get_streamer(clip["streamer_id"]) or {"cam": None}
-            tr = clip.get("transcript") if isinstance(clip.get("transcript"), dict) else {"words": []}
-            punch = (clip.get("trigger") or {}).get("punch_at")
-            editor.render(src, out, float(clip["start"] or 0), float(clip["end"]), streamer.get("cam"),
-                          tr.get("words", []), punch, clip.get("hook") or "", branded=False,
-                          emphasis=(clip.get("trigger") or {}).get("emphasis"))
+            self.render_cut(clip, out, float(clip["start"] or 0), float(clip["end"]), clip.get("cuts"), branded=False)
             video = out
         elif clip.get("output_path") and Path(clip["output_path"]).exists():
             video = Path(clip["output_path"])  # recording already cleaned up: send the branded version

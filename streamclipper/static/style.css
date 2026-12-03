@@ -181,3 +181,6 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .tl-ctl button { flex: 1; min-width: 90px; }
 .tl-fine { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
 .tl-fine .small { white-space: nowrap; }
+.tl-marks { position: absolute; inset: 0; pointer-events: none; }
+.tl-removed { position: absolute; top: 0; height: 46px; background: repeating-linear-gradient(45deg, rgba(239,68,68,.75) 0 6px, rgba(0,0,0,.6) 6px 12px); }
+.tl-split { position: absolute; top: -4px; width: 3px; height: 54px; margin-left: -1.5px; background: #fff; border-radius: 2px; box-shadow: 0 0 3px #000; }
