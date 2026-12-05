@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>StreamClipper</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">✂️ StreamClipper</div>
+    <nav>
+      <button data-tab="streamers" class="active">Streamers</button>
+      <button data-tab="clips">Clips <span id="ready-badge" class="badge hidden"></span></button>
+      <button data-tab="drafts">Drafts <span id="drafts-badge" class="badge hidden"></span></button>
+      <button data-tab="rules">Rules</button>
+      <button data-tab="activity">Activity</button>
+      <button data-tab="calendar">Calendar</button>
+      <button data-tab="schedule">Schedule</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+    <div id="integrations" class="integrations"></div>
+  </header>
+  <div id="alerts" class="alerts hidden"></div>
+  <div id="pausebar" class="pausebar">
+    <div class="seg" role="group" aria-label="Run mode">
+      <button data-mode="running">▶ Running</button>
+      <button data-mode="editing" title="Keep recording moments, edit them later">⏸ Pause editing</button>
+      <button data-mode="all" title="Stop watching, recording and editing">⏹ Pause everything</button>
+    </div>
+    <button id="pause-schedule" class="ghost small-btn" title="Set times to pause automatically">⏰ Schedule</button>
+    <span id="pause-reason" class="muted"></span>
+    <span id="spend" class="spend" title="AI spend"></span>
+  </div>
+
+  <main>
+    <!-- STREAMERS -->
+    <section id="tab-streamers" class="tab active">
+      <form id="add-form" class="card add">
+        <h2>Track a streamer</h2>
+        <div class="row">
+          <select name="platform">
+            <option value="twitch">Twitch</option>
+            <option value="kick">Kick (record + manual clip only)</option>
+            <option value="youtube">YouTube (record + manual clip only)</option>
+          </select>
+          <input name="channel" placeholder="channel name or URL, e.g. kaicenat" required />
+          <input name="categories" placeholder="categories to clip (blank = anything) e.g. Just Chatting, Fortnite" />
+          <button type="submit" class="primary">Add</button>
+        </div>
+      </form>
+      <div id="streamers" class="grid"></div>
+      <div class="card" style="margin-top:16px">
+        <div class="sched-head"><h2>✨ Suggested streamers</h2><button id="disc-scan" class="ghost">Scan now</button></div>
+        <p class="muted small">Live streamers in the categories that work for you, found every few hours. Twitch API only - no AI credits.</p>
+        <div id="discovery"></div>
+      </div>
+    </section>
+
+    <!-- CLIPS -->
+    <section id="tab-clips" class="tab">
+      <div class="toolbar">
+        <div class="row">
+          <div id="clip-filters" class="chips"></div>
+          <select id="clip-score" title="Only show clips the critic scored at least this">
+            <option value="">Any score</option><option value="5">5+ / 10</option><option value="6">6+ / 10</option>
+            <option value="7">7+ / 10</option><option value="8">8+ / 10</option><option value="9">9+ / 10</option>
+          </select>
+          <select id="clip-sort">
+            <option value="newest">Newest first</option><option value="score">Highest score first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
+        </div>
+        <form id="upload-form" class="upload">
+          <select name="streamer_id" id="upload-streamer"></select>
+          <input type="file" name="file" accept="video/*" required />
+          <button class="ghost">Process a video file</button>
+        </form>
+      </div>
+      <div class="card comp-card">
+        <div class="sched-head"><h2>📺 Weekly Best-of</h2>
+          <button id="comp-build" class="ghost">Build one now from the last 7 days</button></div>
+        <p class="muted small">A landscape countdown of the week's top clips, built automatically (see Settings for the day and time).
+          Uploads as a regular YouTube video once you approve it.</p>
+        <div id="comps"></div>
+      </div>
+      <div id="clips" class="grid clips"></div>
+    </section>
+
+    <!-- DRAFTS -->
+    <section id="tab-drafts" class="tab">
+      <div class="card">
+        <div class="sched-head"><h2>📝 Drafts</h2><button id="drafts-now" class="primary">Try uploading now</button></div>
+        <p class="muted small">Approved clips waiting for YouTube. They upload automatically in this order - ⭐ starred first,
+          then the highest score, then the oldest - into your posting slots. If YouTube's upload limit is hit, it waits and
+          tries again. Drafts are never deleted by storage cleanup.</p>
+        <div id="drafts-status" class="small"></div>
+      </div>
+      <div id="drafts" class="grid clips"></div>
+    </section>
+
+    <!-- RULES -->
+    <section id="tab-rules" class="tab">
+      <div class="card">
+        <h2>House rules</h2>
+        <p class="muted">Fed to the moment finder and the virality critic. Learned rules are added hourly from your
+          YouTube stats; turn off any you disagree with.</p>
+        <form id="rule-form" class="row">
+          <input name="text" placeholder="Add your own rule, e.g. Always keep the streamer's scream in" required />
+          <button class="primary">Add rule</button>
+        </form>
+        <ul id="rules" class="rules"></ul>
+      </div>
+      <div class="card">
+        <h2>🧠 Learned from your decisions</h2>
+        <p class="muted">What you approve, reject, force through and retitle teaches it your taste. Your title rewrites are
+          shown to Claude as style examples right away; every few decisions, the learner turns patterns into rules
+          (marked "your decisions" above).</p>
+        <div id="decisions"></div>
+      </div>
+      <div class="card">
+        <h2>⏱ Timing learned from your adjustments</h2>
+        <p class="muted">Every time you use ✂ Adjust timing, StreamClipper notes how far you moved the start and end; clips you
+          schedule as-is count as "timing was right". New clips are shifted by your typical correction - per streamer once
+          there's enough data. No AI credits are used.</p>
+        <div id="timing-learning"></div>
+        <button id="timing-reset" class="ghost danger">Reset timing learning</button>
+      </div>
+      <div class="card">
+        <h2>Source scoring</h2>
+        <p class="muted">Which streamers are actually worth tracking, based on clip yield and views.</p>
+        <table id="sources"></table>
+        <button id="learn-now" class="ghost">Run learning + report now</button>
+      </div>
+    </section>
+
+    <!-- ACTIVITY -->
+    <section id="tab-activity" class="tab">
+      <div class="card"><div class="sched-head"><h2>📊 Weekly report</h2>
+        <div><button id="report-preview" class="ghost">Preview</button> <button id="report-send">Send to Discord now</button></div></div>
+        <p class="small muted">Sent automatically every week (Settings → Weekly report). Plain numbers, no AI credits.</p>
+        <pre id="report-text" class="report" hidden></pre></div>
+      <div class="card"><ul id="events" class="events"></ul></div>
+    </section>
+
+    <!-- SCHEDULE -->
+    <section id="tab-calendar" class="tab">
+      <div class="card">
+        <div class="cal-head">
+          <button class="ghost" id="cal-prev" aria-label="Previous week">◀</button>
+          <div><h2 id="cal-range">This week</h2><div id="cal-summary" class="small muted"></div></div>
+          <button class="ghost" id="cal-next" aria-label="Next week">▶</button>
+        </div>
+        <div class="cal-legend small"><span class="nowrap"><span class="cal-dot scheduled"></span>Scheduled</span>
+          <span class="nowrap"><span class="cal-dot published"></span>Live</span>
+          <span class="nowrap"><span class="cal-dot draft"></span>Draft (waiting for an upload slot)</span>
+          <button class="ghost tiny" id="cal-today">Today</button></div>
+      </div>
+      <div id="cal-days" class="cal-days"></div>
+    </section>
+
+    <section id="tab-schedule" class="tab">
+      <div class="card">
+        <div class="sched-head">
+          <h2>Your day</h2>
+          <label class="tzpick">Time zone
+            <select id="sched-tz">
+              <option value="America/New_York">Eastern (ET)</option>
+              <option value="America/Chicago">Central (CT)</option>
+              <option value="America/Denver">Mountain (MT)</option>
+              <option value="America/Phoenix">Arizona (MST)</option>
+              <option value="America/Los_Angeles">Pacific (PT)</option>
+              <option value="UTC">UTC</option>
+            </select>
+          </label>
+        </div>
+        <div id="sched-now" class="muted small"></div>
+        <div id="timeline" class="timeline" aria-label="24-hour timeline"></div>
+        <div class="legend small"><span><i class="sw pause"></i>Paused</span><span><i class="sw edit"></i>Editing allowed</span>
+          <span><i class="sw rec"></i>Recording only (edits wait)</span></div>
+      </div>
+
+      <div class="card">
+        <h2>⏹ Pause everything</h2>
+        <p class="muted small">Stops watching, recording and editing at these times every day, for example while you sleep or work.
+          Moments during a pause are missed.</p>
+        <div id="pause-ranges" class="ranges"></div>
+        <div class="row">
+          <button class="ghost" data-add="pause">＋ Add time range</button>
+          <span class="muted small">Quick add:</span>
+          <button class="chip" data-preset="pause" data-s="1380" data-e="420">Overnight 11 PM–7 AM</button>
+          <button class="chip" data-preset="pause" data-s="540" data-e="1020">Work day 9 AM–5 PM</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>✂️ Editing hours</h2>
+        <p class="muted small">Heavy editing only runs at these times. The rest of the day it keeps recording and edits wait in the queue,
+          so your Mac stays free while you use it. No ranges = edit any time.</p>
+        <div id="work-ranges" class="ranges"></div>
+        <div class="row">
+          <button class="ghost" data-add="work">＋ Add time range</button>
+          <span class="muted small">Quick add:</span>
+          <button class="chip" data-preset="work" data-s="0" data-e="480">Overnight 12 AM–8 AM</button>
+          <button class="chip" data-preset="work" data-s="540" data-e="1020">While I'm out 9 AM–5 PM</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>📈 Best upload times</h2>
+        <p class="muted small">Scheduled clips go out at these times, spaced by "Minutes between uploads" (Settings).</p>
+        <div id="post-times"></div>
+      </div>
+      <div id="sched-saved" class="muted small sched-saved"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="tab">
+      <div class="card">
+        <div class="sched-head"><h2>💾 Storage</h2><button id="cleanup-now" class="ghost">Clean up now</button></div>
+        <div id="storage" class="small"></div>
+        <p class="muted small">Old recordings and files are removed automatically every hour (Storage fields below). Clips still
+          waiting for you are never touched.</p>
+      </div>
+      <div class="card">
+        <h2>🎨 Branding</h2>
+        <p class="muted small">Watermark, caption colours and end card are set below (Branding fields). Preview of the current look:</p>
+        <img id="brand-preview" alt="Branding preview" class="brand-preview" />
+        <form id="logo-form" class="row">
+          <input type="file" name="file" accept="image/*" required />
+          <button class="ghost">Upload a different logo</button>
+        </form>
+      </div>
+      <form id="settings-form" class="card settings"></form>
+    </section>
+  </main>
+
+  <!-- cam picker -->
+  <dialog id="cam-dialog">
+    <h3>Mark the webcam area</h3>
+    <p class="muted">Drag a box around the streamer's face cam. Leave empty for the full-frame layout.</p>
+    <div class="cam-wrap"><img id="cam-img" alt="latest frame" /><div id="cam-box"></div></div>
+    <div class="row end">
+      <button id="cam-clear" class="ghost">No cam</button>
+      <button id="cam-cancel" class="ghost">Cancel</button>
+      <button id="cam-save" class="primary">Save</button>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
