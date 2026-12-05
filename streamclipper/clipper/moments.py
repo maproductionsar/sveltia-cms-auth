@@ -148,11 +148,40 @@ class Moment(BaseModel):
         "Casual, max 120 chars, at most one emoji, no hashtags, no links, don't repeat the title."))
 
 
-def pad(start: float, end: float, cfg: dict, duration: float) -> tuple[float, float]:
-    """Add the lead-in / tail padding from Settings, within the recording."""
+def pad(start: float, end: float, cfg: dict, duration: float, words: list[dict] | None = None) -> tuple[float, float]:
+    """Add the lead-in / tail padding from Settings, within the recording. The padding is breathing room only:
+    it never reaches back into the previous sentence's last word or forward into the next sentence's first one."""
     off_s, off_e = cfg.get("_timing_offsets", (0.0, 0.0))  # learned from your adjustments
-    return (round(max(0.0, start - float(cfg.get("lead_in_sec", 0)) + off_s), 2),
-            round(min(duration, end + float(cfg.get("tail_sec", 0)) + off_e), 2))
+    s = max(0.0, start - float(cfg.get("lead_in_sec", 0)) + off_s)
+    e = min(duration, end + float(cfg.get("tail_sec", 0)) + off_e)
+    if words:
+        before = [w["e"] for w in words if w.get("w") and w["e"] <= start + 0.05]
+        after = [w["s"] for w in words if w.get("w") and w["s"] >= end - 0.05]
+        if before and s < start:
+            s = max(s, min(start, max(before) + 0.05))
+        if after and e > end:
+            e = min(e, max(end, min(after) - 0.05))
+    return round(s, 2), round(e, 2)
+
+
+def tidy_cut(start: float, end: float, words: list[dict], duration: float) -> tuple[float, float]:
+    """Last check on any cut: never start or end partway through a word. A word that's mostly inside the clip
+    is kept whole; a sliver of one is dropped."""
+    for _ in range(4):  # Whisper's word times can overlap: moving off one word can land in the next
+        moved = False
+        for w in words:
+            if not w.get("w"):
+                continue
+            # cut exactly on the word's edge: words often touch, so any margin would land inside the neighbour
+            if w["s"] < start < w["e"]:
+                start = w["s"] if start - w["s"] < (w["e"] - w["s"]) / 2 else w["e"]
+                moved = True
+            if w["s"] < end < w["e"]:
+                end = w["e"] if end - w["s"] > (w["e"] - w["s"]) / 2 else w["s"]
+                moved = True
+        if not moved:
+            break
+    return round(max(0.0, start), 2), round(min(duration, end), 2)
 
 
 def snap_to_speech(start: float, end: float, tr: dict, min_len: float, max_len: float, duration: float) -> tuple[float, float]:
@@ -179,7 +208,9 @@ Find the single best self-contained moment. Look for the punchline: irony, a sel
 a big fail or clutch, and the streamer's reaction.
 Cutting: tight means no dead air, NOT short. Keep everything the story needs to make sense to a stranger: the setup, \
 the whole fight/chase/engagement from its first shot or the moment it starts, and the payoff plus reaction. \
-Gameplay action often has little or no speech, so use the audio activity timeline (loud = gunfire, explosions, \
+Start where the setup starts: the first second must already make sense to a stranger (who is this, what are \
+they trying to do). When unsure, start a few seconds earlier - a viewer forgives 2 extra seconds of setup, \
+not a payoff they can't follow. Gameplay action often has little or no speech, so use the audio activity timeline (loud = gunfire, explosions, \
 crashes, yelling) and the frames to see where the action starts and ends - never cut into or out of the middle \
 of a fight. If the fight is the story, the clip starts before the first loud burst.
 House rules learned from our own analytics (follow them):
@@ -220,7 +251,7 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
     def fallback(reason: str) -> Moment:
         s, e = snap_to_speech(max(0.0, spike_offset - 14), spike_offset + 1, tr, cfg["min_clip_sec"],
                               cfg["max_clip_sec"], duration)
-        s, e = pad(s, e, cfg, duration)
+        s, e = tidy_cut(*pad(s, e, cfg, duration, tr.get("words")), tr.get("words") or [], duration)
         name = streamer.get("display_name") or streamer["channel"]
         ratio = float(trigger.get("ratio") or 3)
         guess = 7.0 if trigger.get("manual") or trigger.get("source") == "twitch_clip" else min(9.0, 4 + ratio / 2)
@@ -267,6 +298,7 @@ def find_moment(source: Path, tr: dict, trigger: dict, streamer: dict, spike_off
         db.log(f"moment finder failed ({exc!r}); using heuristic cut", "warn", streamer["channel"])
         return fallback("heuristic cut (Claude call failed)")
     m.start, m.end = snap_to_speech(m.start, m.end, tr, cfg["min_clip_sec"], cfg["max_clip_sec"], duration)
-    m.start, m.end = pad(m.start, m.end, cfg, duration)
+    m.start, m.end = pad(m.start, m.end, cfg, duration, tr.get("words"))
+    m.start, m.end = tidy_cut(m.start, m.end, tr.get("words") or [], duration)
     m.punchline_at = min(max(m.punchline_at, m.start), m.end)
     return m

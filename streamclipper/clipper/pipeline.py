@@ -6,7 +6,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import critic, db, editor, moments, publisher, schedule, timing
+from . import critic, db, deadair, editor, moments, publisher, schedule, timing
 from .config import CLIPS_DIR, has_youtube
 from .notify import slack
 
@@ -209,23 +209,28 @@ class Pipeline:
         db.update_clip(cid, trigger={**(clip.get("trigger") or {}), "punch_at": m.punchline_at,
                                      "emphasis": m.emphasis_words[:8]})
         history = []
+        loud = moments.loudness_per_sec(src)  # once per clip: lets dead-air removal leave loud action alone
         for attempt in range(1, int(cfg["max_attempts"]) + 1):
             db.update_clip(cid, stage=f"editing (attempt {attempt})", start=start, end=end, title=title,
                            hook=m.hook_text, description=m.description, attempts=attempt,
                            alt_title=m.alt_title, comment=m.comment)
             out = CLIPS_DIR / str(cid) / f"short_v{attempt}.mp4"
-            editor.render(src, out, start, end, streamer.get("cam"), tr["words"], m.punchline_at, m.hook_text,
-                          emphasis=m.emphasis_words)
+            keep = deadair.plan(tr["words"], start, end, loud, m.punchline_at, cfg)
+            length = self.render_cut({**db.get_clip(cid), "transcript": tr}, out, start, end, keep)
+            db.update_clip(cid, cuts=keep)
+            if keep:
+                db.log(f"clip #{cid}: removed {len(keep) - 1} quiet pause(s), {end - start - length:.1f}s "
+                       f"(see them on the timeline)", channel=clip["channel"])
             timing.remember_cut(cid, start, end, offsets)
 
             db.update_clip(cid, stage=f"quality gate (attempt {attempt})")
-            issues = critic.quality_gate(out, end - start + editor.end_card_seconds(), end - start)
+            issues = critic.quality_gate(out, length + editor.end_card_seconds(), length)
             hard = [i for i in issues if "silence" not in i]
             if force:
                 # still score it so you can see the numbers, but don't let the score or the gate block it
                 try:
                     c = critic.score(out, {**clip, "title": title, "hook": m.hook_text},
-                                     moments.transcript_text(tr, start, end), end - start,
+                                     moments.transcript_text(tr, start, end), length,
                                      streamer.get("display_name") or streamer["channel"], int(cfg["critic_frames"]))
                     scores = c.model_dump()
                 except Exception as exc:  # noqa: BLE001
@@ -244,7 +249,7 @@ class Pipeline:
 
             db.update_clip(cid, stage=f"virality critic (attempt {attempt})")
             text = moments.transcript_text(tr, start, end)
-            c = critic.score(out, {**clip, "title": title, "hook": m.hook_text}, text, end - start,
+            c = critic.score(out, {**clip, "title": title, "hook": m.hook_text}, text, length,
                              streamer.get("display_name") or streamer["channel"], int(cfg["critic_frames"]))
             history.append({"attempt": attempt, "score": c.overall, "summary": c.summary, "fixes": c.fixes,
                             "quality_gate": issues})
@@ -259,8 +264,11 @@ class Pipeline:
                 break  # hopeless: don't spend another render + critic call on it
             if not (c.start_shift or c.end_shift or c.better_title):
                 break  # critic has no actionable fix - no point re-cutting
-            start = max(0.0, start + c.start_shift)
-            end = min(duration, max(start + cfg["min_clip_sec"], end + c.end_shift))
+            # trims are capped: the critic likes to cut the opening, but you keep having to put setup back
+            start = max(0.0, start + min(c.start_shift, 1.0))
+            end = min(duration, max(start + cfg["min_clip_sec"], end + max(c.end_shift, -1.0)))
+            start, end = moments.snap_to_speech(start, end, tr, cfg["min_clip_sec"], cfg["max_clip_sec"], duration)
+            start, end = moments.tidy_cut(start, end, tr["words"], duration)
             title = c.better_title or title
         db.update_clip(cid, status="rejected", stage=None, error="below the score threshold after all attempts")
         db.log(f"clip #{cid} rejected by critic", channel=clip["channel"])
