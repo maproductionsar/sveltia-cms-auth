@@ -48,12 +48,13 @@ def frames_content(video: Path, times: list[float], width: int = 640) -> list[di
     return blocks
 
 
-# USD per million tokens: (input, output). Cache reads bill at 10% of input, cache writes at 125%.
+# USD per million tokens: (input, output). Cache writes bill at 125% of input; cache reads at CACHE_READ.
 PRICES = {
     "claude-opus-5-5": (4.0, 20.0), "claude-opus-5": (5.0, 25.0), "claude-opus-4-8": (5.0, 25.0),
     "claude-sonnet-5-5": (2.0, 10.0), "claude-sonnet-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50),
     "claude-fable-5-2": (8.0, 40.0),
 }
+CACHE_READ = {"claude-opus-5-5": 0.20, "claude-sonnet-5-5": 0.10, "claude-fable-5-2": 0.20}  # $/M; others: 10% of input
 
 
 def _record_usage(step: str, clip_id: int | None, model: str, usage) -> None:
@@ -66,7 +67,8 @@ def _record_usage(step: str, clip_id: int | None, model: str, usage) -> None:
     price = PRICES.get(model)
     cost = None
     if price:
-        cost = (inp * price[0] + cr * price[0] * 0.1 + cw * price[0] * 1.25 + out * price[1]) / 1_000_000
+        read = CACHE_READ.get(model, price[0] * 0.1)
+        cost = (inp * price[0] + cr * read + cw * price[0] * 1.25 + out * price[1]) / 1_000_000
     db.ex("INSERT INTO ai_usage(ts, clip_id, step, model, input_tokens, output_tokens, cache_read_tokens, "
           "cache_write_tokens, cost) VALUES(?,?,?,?,?,?,?,?,?)",
           (time.time(), clip_id, step, model, inp, out, cr, cw, cost))
@@ -83,7 +85,9 @@ def ask(system: str, content: list[dict], schema: type[T], effort: str = "medium
         response = client().messages.parse(
             model=CLAUDE_MODEL,
             max_tokens=16000,
-            system=system,
+            # The instructions + house rules are identical on every call of a step, so Claude caches them
+            # and re-reads them at a fraction of the price (5% on Opus 5.5). The clip itself comes after.
+            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             output_config={"effort": effort},
             messages=[{"role": "user", "content": content}],
             output_format=schema,
