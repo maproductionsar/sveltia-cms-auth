@@ -15,6 +15,7 @@
       <button data-tab="drafts">Drafts <span id="drafts-badge" class="badge hidden"></span></button>
       <button data-tab="rules">Rules</button>
       <button data-tab="activity">Activity</button>
+      <button data-tab="calendar">Calendar</button>
       <button data-tab="schedule">Schedule</button>
       <button data-tab="settings">Settings</button>
     </nav>
@@ -143,6 +144,21 @@
     </section>
 
     <!-- SCHEDULE -->
+    <section id="tab-calendar" class="tab">
+      <div class="card">
+        <div class="cal-head">
+          <button class="ghost" id="cal-prev" aria-label="Previous week">◀</button>
+          <div><h2 id="cal-range">This week</h2><div id="cal-summary" class="small muted"></div></div>
+          <button class="ghost" id="cal-next" aria-label="Next week">▶</button>
+        </div>
+        <div class="cal-legend small"><span class="nowrap"><span class="cal-dot scheduled"></span>Scheduled</span>
+          <span class="nowrap"><span class="cal-dot published"></span>Live</span>
+          <span class="nowrap"><span class="cal-dot draft"></span>Draft (waiting for an upload slot)</span>
+          <button class="ghost tiny" id="cal-today">Today</button></div>
+      </div>
+      <div id="cal-days" class="cal-days"></div>
+    </section>
+
     <section id="tab-schedule" class="tab">
       <div class="card">
         <div class="sched-head">

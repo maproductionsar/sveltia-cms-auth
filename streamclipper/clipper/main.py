@@ -752,6 +752,28 @@ def forget_caption_fix(word: str):
     return {"fixes": fixes}
 
 
+@app.get("/api/calendar")
+def calendar(start: float, end: float):
+    """Everything with a go-live time between start and end: scheduled + published Shorts, and drafts
+    waiting with a time you picked."""
+    items = []
+    for c in db.q("""SELECT id, title, channel, status, publish_at, published_at, youtube_id, views, cover_path,
+                            tiktok_status FROM clips
+                     WHERE youtube_id IS NOT NULL AND COALESCE(published_at, publish_at) BETWEEN ? AND ?""",
+                  (start, end)):
+        items.append({**c, "time": c["published_at"] or c["publish_at"],
+                      "has_cover": bool(c["cover_path"] and Path(c["cover_path"]).exists())})
+    for c in db.q("SELECT id, title, channel, status, trigger, cover_path FROM clips WHERE status='draft'"):
+        want = (json.loads(c["trigger"] or "{}") or {}).get("want_at")
+        if want and start <= want <= end:
+            items.append({"id": c["id"], "title": c["title"], "channel": c["channel"], "status": "draft",
+                          "time": want, "has_cover": False})
+    waiting = db.one("SELECT COUNT(*) n FROM clips WHERE status='draft'")["n"]
+    nxt = db.one("SELECT id, title, publish_at FROM clips WHERE status='scheduled' AND publish_at > ? "
+                 "ORDER BY publish_at LIMIT 1", (time.time(),))
+    return {"items": sorted(items, key=lambda i: i["time"]), "drafts_waiting": waiting, "next": nxt}
+
+
 @app.get("/api/report/weekly")
 def weekly_report_preview():
     from . import report

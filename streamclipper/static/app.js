@@ -1223,6 +1223,7 @@ function refresh() {
   if (tab === "streamers") loadDiscovery().catch(() => {});
   if (tab === "drafts") loadDrafts().catch(() => {});
   if (tab === "schedule") loadSchedule().catch(() => {});
+  if (tab === "calendar") { calJump = true; loadCalendar().catch(() => {}); }
 }
 refresh();
 setInterval(() => {
@@ -1241,3 +1242,49 @@ $("#report-send").addEventListener("click", async (e) => {
   try { await api("/api/report/weekly", { method: "POST" }); toast("Weekly report sent to Discord"); }
   finally { e.target.disabled = false; }
 });
+
+// ---- calendar: what goes live when ----
+let calWeek = 0;  // 0 = this week, -1 = last week, 1 = next week
+const dayKey = (ts) => { try { return new Date(ts * 1000).toLocaleDateString("en-CA", { timeZone: TZ }); } catch { return new Date(ts * 1000).toLocaleDateString("en-CA"); } };
+async function loadCalendar() {
+  const now = Date.now() / 1000;
+  const wd = new Date(now * 1000).toLocaleDateString("en-US", { timeZone: TZ, weekday: "short" });
+  const back = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(wd);
+  const sunday = now - Math.max(0, back) * 86400 + calWeek * 7 * 86400;
+  const days = [...Array(7)].map((_, i) => sunday + i * 86400);
+  const keys = days.map(dayKey);
+  const r = await api(`/api/calendar?start=${Math.floor(days[0] - 2 * 86400)}&end=${Math.ceil(days[6] + 2 * 86400)}`);
+  const byDay = Object.fromEntries(keys.map((k) => [k, []]));
+  r.items.forEach((it) => { const k = dayKey(it.time); if (byDay[k]) byDay[k].push(it); });
+  const today = dayKey(now);
+  $("#cal-range").textContent = calWeek === 0 ? "This week" : calWeek === 1 ? "Next week" : calWeek === -1 ? "Last week"
+    : `${fmtTime(days[0], { month: "short", day: "numeric" })} - ${fmtTime(days[6], { month: "short", day: "numeric" })}`;
+  const inWeek = Object.values(byDay).flat();
+  const sched = inWeek.filter((i) => i.status === "scheduled").length;
+  $("#cal-summary").innerHTML = [
+    `${sched} scheduled, ${inWeek.filter((i) => i.status === "published").length} live this week`,
+    r.next ? `next goes live <b>${stamp(r.next.publish_at)}</b>` : "nothing scheduled ahead",
+    r.drafts_waiting ? `${r.drafts_waiting} draft${r.drafts_waiting > 1 ? "s" : ""} waiting` : "",
+  ].filter(Boolean).join(" · ");
+  $("#cal-days").innerHTML = keys.map((k, i) => {
+    const items = byDay[k];
+    const label = fmtTime(days[i], { weekday: "long", month: "short", day: "numeric" });
+    if (!items.length) return `<div class="cal-empty ${k === today ? "today" : ""}">${k === today ? "<b>Today</b> · " : ""}${esc(label)} <span class="muted">· nothing</span></div>`;
+    return `<div class="card cal-day ${k === today ? "today" : ""} ${k < today ? "past" : ""}">
+      <div class="cal-dayhead"><b>${k === today ? "Today · " : ""}${esc(label)}</b><span class="small muted">${items.length}</span></div>
+      ${items.map((it) => `<div class="cal-item ${it.status}">
+          ${it.has_cover ? `<img src="/api/clips/${it.id}/cover" alt="" loading="lazy">` : `<div class="cal-noimg"></div>`}
+          <div class="cal-body">
+            <div class="cal-time"><span class="cal-dot ${it.status}"></span>${fmtTime(it.time, { hour: "numeric", minute: "2-digit" })} ${TZL}
+              <span class="small muted">· ${it.status === "published" ? "live" : it.status === "draft" ? "draft - goes up when YouTube allows" : "scheduled"}</span></div>
+            <div class="cal-title">${esc(it.title || `Clip #${it.id}`)}</div>
+            <div class="small muted">${esc(it.channel)}${it.views != null ? ` · ${it.views.toLocaleString()} views` : ""}${it.youtube_id ? ` · <a href="https://youtube.com/shorts/${it.youtube_id}" target="_blank" rel="noopener">YouTube ↗</a>` : ""}</div>
+          </div></div>`).join("")}
+    </div>`;
+  }).join("");
+  if (calJump && calWeek === 0) { calJump = false; document.querySelector("#cal-days .today")?.scrollIntoView({ block: "start" }); }
+}
+let calJump = false;
+$("#cal-prev").addEventListener("click", () => { calWeek--; loadCalendar(); });
+$("#cal-next").addEventListener("click", () => { calWeek++; loadCalendar(); });
+$("#cal-today").addEventListener("click", () => { calWeek = 0; loadCalendar(); });
