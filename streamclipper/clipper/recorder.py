@@ -85,7 +85,10 @@ class Recorder:
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
         ff = subprocess.Popen(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0?",
+            # -re: take the stream in at real-time pace. Twitch delivers video in ~6s bursts; without it two
+            # chunks could start in the same second and, named by the second, the second overwrote the
+            # first - a third of every stream was lost and clips jumped in the middle.
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-re", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0?",
              "-c", "copy", "-f", "segment", "-segment_time", str(SEGMENT_SEC), "-reset_timestamps", "1",
              "-strftime", "1", str(self.dir / f"{TS_FMT}.ts")],
             stdin=sl.stdout, stderr=subprocess.DEVNULL,
