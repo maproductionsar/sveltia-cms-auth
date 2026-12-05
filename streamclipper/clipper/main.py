@@ -752,6 +752,22 @@ def forget_caption_fix(word: str):
     return {"fixes": fixes}
 
 
+@app.get("/api/report/weekly")
+def weekly_report_preview():
+    from . import report
+
+    return {"text": report.build()}
+
+
+@app.post("/api/report/weekly")
+async def weekly_report_send():
+    from . import report
+
+    if not (env("DISCORD_WEBHOOK_URL") or env("SLACK_WEBHOOK_URL")):
+        raise HTTPException(400, "Discord/Slack isn't connected - add DISCORD_WEBHOOK_URL to .env")
+    return {"text": await report.send(mark_week=False)}
+
+
 @app.post("/api/clips/{cid}/force")
 async def force_through(cid: int):
     """Push a rejected/failed clip to Ready, overriding the critic and the 'not clip-worthy' decision."""

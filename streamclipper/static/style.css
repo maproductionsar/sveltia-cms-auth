@@ -184,3 +184,4 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .tl-marks { position: absolute; inset: 0; pointer-events: none; }
 .tl-removed { position: absolute; top: 0; height: 46px; background: repeating-linear-gradient(45deg, rgba(239,68,68,.75) 0 6px, rgba(0,0,0,.6) 6px 12px); }
 .tl-split { position: absolute; top: -4px; width: 3px; height: 54px; margin-left: -1.5px; background: #fff; border-radius: 2px; box-shadow: 0 0 3px #000; }
+.report { white-space: pre-wrap; font: 13px/1.5 ui-monospace, Menlo, monospace; background: var(--panel2); padding: 12px; border-radius: 10px; margin: 8px 0 0; overflow-x: auto; }

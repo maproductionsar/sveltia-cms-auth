@@ -1120,6 +1120,9 @@ const SETTINGS_HELP = {
   caption_highlight: ["Branding · highlighted word colour", "Hex colour, e.g. #FFF000"],
   caption_emphasis: ["Branding · key word colour", "Hex colour for the words the AI picks to stand out (names, NO WAY, numbers), e.g. #3DFF6E"],
   caption_pop: ["Branding · word pop", "The word being spoken briefly pops bigger"],
+  weekly_report: ["Weekly report", "Every week: posts, views, top clips, AI spend and how each streamer does, sent to Discord/Slack. No AI credits."],
+  weekly_report_day: ["Weekly report · day", "e.g. Sunday"],
+  weekly_report_time: ["Weekly report · time", "e.g. 7 PM (your Schedule time zone)"],
   auto_dead_air: ["Cut dead air automatically", "Removes quiet pauses (nobody talking and no loud game action) from new clips. No AI credits. Each cut shows on the timeline, where you can put it back."],
   dead_air_min_sec: ["Dead air · shortest pause to cut (sec)", "Pauses shorter than this stay (0.7 keeps natural pacing)"],
   dead_air_max_sec: ["Dead air · longest pause to cut (sec)", "Longer quiet stretches stay - they're often a deliberate build-up"],
@@ -1227,3 +1230,14 @@ setInterval(() => {
   if (tab === "clips") loadClips().catch(() => {});
   if (tab === "activity") loadEvents().catch(() => {});
 }, 3000);
+
+// ---- weekly report ----
+$("#report-preview").addEventListener("click", async () => {
+  const r = await api("/api/report/weekly");
+  const el = $("#report-text"); el.textContent = r.text.replace(/:bar_chart: /g, "📊 ").replace(/\*/g, ""); el.hidden = false;
+});
+$("#report-send").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try { await api("/api/report/weekly", { method: "POST" }); toast("Weekly report sent to Discord"); }
+  finally { e.target.disabled = false; }
+});

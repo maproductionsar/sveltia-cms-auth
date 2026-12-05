@@ -132,6 +132,15 @@ async def tick(force: bool = False) -> None:
         except Exception as exc:  # noqa: BLE001
             db.log(f"weekly compilation not built: {exc}", "warn")
 
+    # 3c2) weekly report
+    from . import report
+
+    if report.due():
+        try:
+            await report.send()
+        except Exception as exc:  # noqa: BLE001
+            db.log(f"weekly report failed: {exc!r:.200}", "warn")
+
     # 3d) storage cleanup
     try:
         await asyncio.to_thread(storage.cleanup)

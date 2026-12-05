@@ -94,6 +94,9 @@ DEFAULT_SETTINGS = {
     "end_card_text": "Follow for more",
     "end_card_sec": 1.2,
     "logo_file": "branding/e-sgm-yellow.png",  # relative to the app folder, or an uploaded logo; blank = no logo
+    "weekly_report": True,  # a weekly summary to Discord/Slack: posts, views, AI spend, streamers (no AI credits)
+    "weekly_report_day": "Sunday",
+    "weekly_report_time": "7 PM",  # Eastern (or your Schedule time zone)
     "compilation_enabled": True,  # build a weekly "Best of" countdown video
     "compilation_day": "Sunday",
     "compilation_time": "6 PM",  # Eastern (or your Schedule time zone)
