@@ -125,6 +125,15 @@ class Recorder:
             except ValueError:
                 remove(seg)
 
+    def keeping_up(self) -> bool:
+        """Chunks hold SEGMENT_SEC of video each; if they're written further apart than that, the recorder is
+        falling behind the live stream and Twitch's pieces expire before they're saved (jumps in clips)."""
+        segs = self.segments()[-13:-1]  # the newest one may still be open
+        if len(segs) < 6 or time.time() - segs[-1][0] > 30:
+            return True  # not enough recent data to judge
+        gaps = sorted(b[0] - a[0] for a, b in zip(segs, segs[1:]))
+        return gaps[len(gaps) // 2] <= SEGMENT_SEC * 1.25
+
     def segments(self) -> list[tuple[float, Path]]:
         out = []
         for seg in self.dir.glob("*.ts"):

@@ -77,6 +77,10 @@ def _problems(monitor) -> dict[str, tuple[str, str]]:
         for s in streamers:
             st = monitor.states.get(s["channel"])
             rec = monitor.recorders.get(s["channel"])
+            if st and st.live is True and rec and rec.running and not rec.keeping_up():
+                out[f"lag:{s['channel']}"] = ("warn", f"Recording {s['channel']} is falling behind the live stream, so "
+                                                      "clips will have jumps. The internet connection or the drive "
+                                                      "may be too slow - try fewer streamers at once.")
             if st and st.live is True and rec and rec.failures >= 3 and not rec.running:
                 out[f"rec:{s['channel']}"] = ("warn", f"{s['channel']} is live but recording keeps failing "
                                                       f"({rec.failures} tries). Check streamlink / the log.")
