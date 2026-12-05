@@ -558,6 +558,7 @@ async function loadClips() {
           `<div>#${f.attempt}: ${f.score ?? "-"} ${esc((f.fixes || []).join("; "))} ${esc((f.quality_gate || []).join("; "))}</div>`).join("")}</div></details>` : ""}
       ${c.youtube_id ? `<div class="small"><a href="https://youtube.com/shorts/${c.youtube_id}" target="_blank" rel="noopener">YouTube ↗</a>
         ${c.views != null ? ` · ${c.views.toLocaleString()} views` : ""}${c.retention != null ? ` · ${c.retention}% viewed` : ""}</div>` : ""}
+      ${Array.isArray(c.retention_curve) && c.retention_curve.length > 10 ? dropChart(c.retention_curve) : ""}
       <div class="actions" style="margin-top:8px">
         ${["ready", "draft"].includes(c.status) ? `<button class="ghost star ${c.starred ? "on" : ""}" data-act="star" title="Star = upload first">${c.starred ? "★" : "☆"}</button>` : ""}
         ${c.status === "ready" ? `<button data-act="draft">Save to Drafts</button>` : ""}
@@ -1288,3 +1289,15 @@ let calJump = false;
 $("#cal-prev").addEventListener("click", () => { calWeek--; loadCalendar(); });
 $("#cal-next").addEventListener("click", () => { calWeek++; loadCalendar(); });
 $("#cal-today").addEventListener("click", () => { calWeek = 0; loadCalendar(); });
+
+// ---- drop-off chart: share of viewers still watching across the Short ----
+function dropChart(curve) {
+  const W = 300, H = 60, top = Math.max(1.2, ...curve.map((p) => p[1] || 0));
+  const pts = curve.map((p) => `${(p[0] * W).toFixed(1)},${(H - (p[1] || 0) / top * H).toFixed(1)}`).join(" ");
+  const y100 = (H - 1 / top * H).toFixed(1);
+  const end = Math.round((curve[curve.length - 1][1] || 0) * 100);
+  return `<div class="dropchart"><div class="small muted">Viewers still watching · ${end}% at the end${curve[0][1] > 1 ? " · rewatched" : ""}</div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Drop-off curve">
+      <line x1="0" x2="${W}" y1="${y100}" y2="${y100}" class="dc-100"/>
+      <polyline points="0,${H} ${pts} ${W},${H}" class="dc-fill"/><polyline points="${pts}" class="dc-line"/></svg></div>`;
+}

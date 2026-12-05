@@ -125,7 +125,7 @@ with _lock:
         _conn.execute("UPDATE clips SET made_at = updated_at WHERE output_path IS NOT NULL")
     if "alt_title" not in _cols:
         _conn.execute("ALTER TABLE clips ADD COLUMN alt_title TEXT")
-    for _col in ("tiktok_publish_id TEXT", "tiktok_status TEXT", "tiktok_at REAL", "comment TEXT", "cover_path TEXT", "thumb_status TEXT", "cuts TEXT"):
+    for _col in ("tiktok_publish_id TEXT", "tiktok_status TEXT", "tiktok_at REAL", "comment TEXT", "cover_path TEXT", "thumb_status TEXT", "cuts TEXT", "retention_curve TEXT", "curve_at REAL"):
         if _col.split()[0] not in _cols:
             _conn.execute(f"ALTER TABLE clips ADD COLUMN {_col}")
     if "starred" not in _cols:
@@ -202,7 +202,7 @@ def get_streamer(sid: int) -> dict | None:
 
 # ---------- clips ----------
 
-JSON_CLIP_FIELDS = ("trigger", "transcript", "scores", "fixes", "cuts")
+JSON_CLIP_FIELDS = ("trigger", "transcript", "scores", "fixes", "cuts", "retention_curve")
 
 
 def clip_row(r: dict) -> dict:

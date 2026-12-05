@@ -84,6 +84,16 @@ async def tick(force: bool = False) -> None:
                 db.log(f"TikTok status check failed: {exc!r:.150}", "warn")
                 break
 
+    # 2d) drop-off curves: where viewers swipe away
+    from . import dropoff
+
+    new_curves = 0
+    if has_youtube():
+        try:
+            new_curves = await asyncio.to_thread(dropoff.refresh)
+        except Exception as exc:  # noqa: BLE001
+            db.log(f"drop-off curves failed: {exc!r:.200}", "warn")
+
     # 3) learn new rules from what performed
     rows = db.q("""SELECT channel, category, title, hook, start, "end", views, retention, likes, published_at
                    FROM clips WHERE views IS NOT NULL AND published_at < ? ORDER BY published_at DESC LIMIT 60""",
@@ -91,20 +101,26 @@ async def tick(force: bool = False) -> None:
     # Only spend credits when there's new data: a clip passed the 6-hour mark since the last run.
     newest = max((r["published_at"] for r in rows), default=None)
     last = db.one("SELECT value FROM settings WHERE key='_learner_newest'")
-    has_new = newest is not None and (force or not last or float(last["value"]) < newest)
+    has_new = newest is not None and (force or not last or float(last["value"]) < newest or new_curves > 0)
     if ai.available() and len(rows) >= 6 and has_new:
         table = "\n".join(
             f"{r['channel']} | {r['category'] or '-'} | {r['end'] - r['start']:.0f}s | views {r['views']} | "
             f"retention {r['retention'] or '?'}% | likes {r['likes']} | hook {r['hook']!r} | {r['title']!r}"
             for r in rows)
         current = db.active_rules()
+        drops = dropoff.table()
         try:
             lessons = await asyncio.to_thread(
                 ai.ask,
                 "You analyse YouTube Shorts performance for a livestream-clips channel and distil short, "
-                "actionable rules for the editor. Only propose rules the numbers clearly support.",
+                "actionable rules for the editor. Only propose rules the numbers clearly support. "
+                "The drop-off lines show where viewers swipe away in each Short and what was being said then: "
+                "look for patterns across several clips (slow openings, long setups, quiet stretches, endings that "
+                "drag) - one clip is not a pattern.",
                 [{"type": "text", "text": f"Current rules:\n" + "\n".join(f"- {r}" for r in current)
-                  + f"\n\nRecent clips (streamer | category | length | stats | hook | title):\n{table}"}],
+                  + f"\n\nRecent clips (streamer | category | length | stats | hook | title):\n{table}"
+                  + (f"\n\nWhere viewers drop off (share still watching at points in each Short; over 100% = "
+                     f"rewatching):\n{drops}" if drops else "")}],
                 Lessons, "high", "learner")
             for r in lessons.rules:
                 if r not in current:

@@ -198,6 +198,18 @@ def post_comment(video_id: str, text: str) -> None:
     _check(r, "YouTube comment")
 
 
+def retention_curve(video_id: str) -> list[list[float]] | None:
+    """Audience retention across the video: 100 points of [position 0-1, share still watching, vs similar Shorts].
+    None when YouTube has no curve yet (too few views)."""
+    r = httpx.get("https://youtubeanalytics.googleapis.com/v2/reports", headers=_auth(), timeout=30, params={
+        "ids": "channel==MINE", "startDate": "2020-01-01", "endDate": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "metrics": "audienceWatchRatio,relativeRetentionPerformance", "dimensions": "elapsedVideoTimeRatio",
+        "filters": f"video=={video_id}"})
+    _check(r, "YouTube retention curve")
+    rows = r.json().get("rows") or []
+    return [[round(float(x), 4) if x is not None else None for x in row] for row in rows] or None
+
+
 def fetch_stats(video_ids: list[str]) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for i in range(0, len(video_ids), 50):
