@@ -45,8 +45,8 @@ def build(now: float | None = None) -> str:
                               SUM(status='rejected' AND error LIKE 'rejected by you%') you
                        FROM clips WHERE detected_at BETWEEN ? AND ?""", (a, b))
     forced = db.one("SELECT COUNT(*) n FROM decisions WHERE action='force' AND ts BETWEEN ? AND ?", (a, b))["n"]
-    limit_hits = db.one("SELECT COUNT(*) n FROM events WHERE message LIKE '%uploadLimitExceeded%' AND ts BETWEEN ? AND ?",
-                        (a, b))["n"]
+    limit_days = db.one("SELECT COUNT(DISTINCT date(ts, 'unixepoch', 'localtime')) n FROM events "
+                        "WHERE message LIKE '%uploadLimitExceeded%' AND ts BETWEEN ? AND ?", (a, b))["n"]
 
     def trend(new, old, money=False):
         if not old:
@@ -91,8 +91,8 @@ def build(now: float | None = None) -> str:
         if weak:
             lines.append("  Worth a look: " + ", ".join(f"{r['channel']} ({r['moments']} moments, no clips, "
                                                          f"{_money(r['spend'])})" for r in weak))
-    if limit_hits:
-        lines += ["", f"YouTube's upload limit was hit {limit_hits} time(s) - extra clips waited in Drafts."]
+    if limit_days:
+        lines += ["", f"YouTube's upload limit blocked uploads on {limit_days} day(s) - extra clips waited in Drafts."]
     return "\n".join(lines)
 
 
