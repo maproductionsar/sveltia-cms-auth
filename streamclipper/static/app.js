@@ -543,6 +543,7 @@ async function loadClips() {
       <div class="small muted">#${c.id} · ${esc(c.channel)}${c.category ? " · " + esc(c.category) : ""} · ${when}${c.ai_cost ? ` · AI ${money(c.ai_cost)}` : ""}</div>
       ${c.trigger?.source === "twitch_clip" ? `<div class="small"><span class="tag">🎬 Twitch clip · ${c.trigger.views ?? "?"} views</span> ${c.trigger.clip_url ? `<a href="${esc(c.trigger.clip_url)}" target="_blank" rel="noopener">original ↗</a>` : ""}</div>` : ""}
       ${c.title_test ? (([st, nt, ot]) => `<div class="small"><span class="tag">🔁 Title test: ${st === "swapped" ? `trying "${esc(nt)}"` : st === "kept" ? `new title won` : `original title won ("${esc(ot)}")`}</span></div>`)(c.title_test.split("|")) : ""}
+      ${c.trigger?.prescore ? `<div class="small"><span class="tag" title="Quick score from chat, voice and audio - no AI">🎯 Pre-score ${c.trigger.prescore.score}${c.trigger.prescore.why?.length ? " · " + esc(c.trigger.prescore.why.join(", ")) : ""}</span></div>` : ""}
       ${c.thumb_status ? `<div class="small"><span class="tag">🖼 Cover: ${c.thumb_status === "set" ? "set on YouTube" : c.thumb_status === "pending" ? "waiting for YouTube to finish processing…" : esc(c.thumb_status)}</span></div>` : ""}
       ${c.tiktok_status ? `<div class="small"><span class="tag tt">📱 TikTok: ${esc(({SEND_TO_USER_INBOX: "in your inbox - open TikTok to post", PUBLISH_COMPLETE: "posted", PROCESSING_UPLOAD: "uploading…", rendering: "preparing clean version…", uploading: "uploading…", queued: "queued…"})[c.tiktok_status] || c.tiktok_status)}</span></div>` : ""}
       <div class="small stamp">${c.made_at ? `🎬 Made ${stamp(c.made_at)}` : "🎬 Not made yet"} <span class="muted">· moment ${stamp(c.detected_at)}</span></div>
@@ -1121,6 +1122,8 @@ const SETTINGS_HELP = {
   caption_highlight: ["Branding · highlighted word colour", "Hex colour, e.g. #FFF000"],
   caption_emphasis: ["Branding · key word colour", "Hex colour for the words the AI picks to stand out (names, NO WAY, numbers), e.g. #3DFF6E"],
   caption_pop: ["Branding · word pop", "The word being spoken briefly pops bigger"],
+  prescore_mode: ["Pre-score", "A quick 0-10 score for every moment from chat, voice and audio, before any AI. watch = only show it on clips · filter = skip moments under the minimum without spending AI credits · off"],
+  prescore_min: ["Pre-score · minimum (filter mode)", "Moments scoring under this are skipped before any AI. Start low (2-3)."],
   weekly_report: ["Weekly report", "Every week: posts, views, top clips, AI spend and how each streamer does, sent to Discord/Slack. No AI credits."],
   weekly_report_day: ["Weekly report · day", "e.g. Sunday"],
   weekly_report_time: ["Weekly report · time", "e.g. 7 PM (your Schedule time zone)"],

@@ -25,14 +25,14 @@ class ChannelState:
     category: str | None = None
     title: str | None = None
     viewers: int | None = None
-    messages: deque = field(default_factory=lambda: deque(maxlen=20000))  # (ts, keyword_hit, text)
+    messages: deque = field(default_factory=lambda: deque(maxlen=20000))  # (ts, keyword_hit, text, nick)
     baseline: float = 0.0  # messages/sec, slow EMA
     last_spike: float = 0.0
     spikes_today: int = 0
 
     def rate(self, window: float, now: float) -> tuple[int, int]:
         n = k = 0
-        for ts, kw, _ in reversed(self.messages):
+        for ts, kw, *_ in reversed(self.messages):
             if ts < now - window:
                 break
             n += 1
@@ -40,7 +40,10 @@ class ChannelState:
         return n, k
 
     def sample(self, since: float, limit: int = 40) -> list[str]:
-        return [t for ts, _, t in self.messages if ts >= since][-limit:]
+        return [m[2] for m in self.messages if m[0] >= since][-limit:]
+
+    def chatters(self, since: float) -> list[str]:
+        return list({m[3] for m in self.messages if m[0] >= since and len(m) > 3 and m[3]})
 
 
 SpikeCallback = Callable[[dict, ChannelState, dict], Awaitable[None]]
@@ -145,7 +148,8 @@ class Monitor:
                         text = parts[3][1:] if parts[3].startswith(":") else parts[3]
                         low = text.lower()
                         hit = any(k in low for k in keywords)
-                        self.state(channel).messages.append((time.time(), hit, text[:200]))
+                        nick = parts[0].lstrip(":").split("!", 1)[0]
+                        self.state(channel).messages.append((time.time(), hit, text[:200], nick))
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - reconnect on anything
@@ -193,7 +197,8 @@ class Monitor:
                     "ts": now, "messages_in_window": n, "keyword_hits": kw,
                     "rate": round(current, 2), "baseline": round(st.baseline, 2),
                     "ratio": round(current / max(st.baseline, 0.01), 1),
-                    "chat": st.sample(now - window - 5), "category": st.category, "title": st.title,
+                    "chat": st.sample(now - window - 5), "chat_nicks": st.chatters(now - window - 5),
+                    "category": st.category, "title": st.title,
                 }
                 db.log(f"chat spike x{info['ratio']} ({n} msgs, {kw} keyword hits)", channel=s["channel"])
                 asyncio.create_task(self.on_spike(s, st, info))

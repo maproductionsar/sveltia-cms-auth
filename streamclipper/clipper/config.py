@@ -84,6 +84,8 @@ DEFAULT_SETTINGS = {
     "caption_highlight": "#FFF000",  # colour of the word being spoken
     "caption_emphasis": "#3DFF6E",  # colour of key words the AI picks (names, NO WAY, numbers...)
     "caption_pop": True,
+    "prescore_mode": "watch",  # off | watch (just score + show it) | filter (skip low scores before any AI)
+    "prescore_min": 3.0,  # filter mode: moments scoring under this are skipped without AI credits
     "auto_dead_air": True,  # cut quiet pauses (no talking and no loud action) out of new clips - no AI credits
     "dead_air_min_sec": 0.7,  # pauses at least this long are cut...
     "dead_air_max_sec": 3.5,  # ...but longer quiet stretches stay (often a deliberate tense build-up)

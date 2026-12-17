@@ -175,6 +175,25 @@ class Pipeline:
         tr = moments.transcribe(src)
         db.update_clip(cid, transcript=tr)
 
+        loud = moments.loudness_per_sec(src)  # used by the pre-score, the AI's action timeline and dead-air removal
+        mode = str(cfg.get("prescore_mode", "watch"))
+        if mode != "off":
+            from . import prescore
+
+            try:
+                ps = prescore.compute(clip.get("trigger") or {}, tr, loud, spike_offset)
+                db.update_clip(cid, trigger={**(clip.get("trigger") or {}), "prescore": ps})
+                clip = db.get_clip(cid)
+                floor = float(cfg.get("prescore_min", 3.0))
+                if mode == "filter" and not force and ps["score"] < floor:
+                    db.update_clip(cid, status="rejected", stage=None,
+                                   error=f"pre-score {ps['score']:g} below your {floor:g} minimum - skipped before "
+                                         f"any AI ({', '.join(ps['why']) or 'weak chat, quiet audio'})")
+                    db.log(f"clip #{cid} skipped by the pre-score ({ps['score']:g})", channel=clip["channel"])
+                    return
+            except Exception as exc:  # noqa: BLE001 - the pre-score must never block a clip
+                db.log(f"clip #{cid}: pre-score failed ({exc!r:.120})", "warn", clip["channel"])
+
         from_twitch = (clip.get("trigger") or {}).get("source") == "twitch_clip"
         if cfg["ai_quick_check"] and not force and not from_twitch:  # viewers already vouched for Twitch clips
             db.update_clip(cid, stage="quick check")
@@ -209,7 +228,6 @@ class Pipeline:
         db.update_clip(cid, trigger={**(clip.get("trigger") or {}), "punch_at": m.punchline_at,
                                      "emphasis": m.emphasis_words[:8]})
         history = []
-        loud = moments.loudness_per_sec(src)  # once per clip: lets dead-air removal leave loud action alone
         for attempt in range(1, int(cfg["max_attempts"]) + 1):
             db.update_clip(cid, stage=f"editing (attempt {attempt})", start=start, end=end, title=title,
                            hook=m.hook_text, description=m.description, attempts=attempt,
