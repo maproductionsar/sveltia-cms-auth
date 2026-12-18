@@ -216,14 +216,35 @@ async function loadStatus() {
   renderSpend(st.spend);
 }
 
+const signinState = {};  // youtube/tiktok -> "running" while the sign-in window is open on the Mac
+const SIGNIN_LABEL = { youtube: "YouTube", tiktok: "TikTok" };
 function renderAlerts(alerts) {
   const box = $("#alerts");
   box.classList.toggle("hidden", !alerts.length);
+  const signins = [...new Set(alerts.map((a) => a.key).filter((k) => SIGNIN_LABEL[k]))];
   box.innerHTML = alerts.map((a) => `<div class="alert ${a.level}">${a.level === "error" ? "⛔" : "⚠️"} ${esc(a.message)}
     <span class="muted small">since ${stamp(a.first_seen)}</span></div>`).join("")
-    + (alerts.length ? `<button class="ghost small-btn" id="recheck">Check again</button>` : "");
+    + (alerts.length ? `<div class="alert-actions"><button class="ghost small-btn" id="recheck">Check again</button>${signins.map((k) =>
+        `<button class="primary small-btn" data-signin="${k}" ${signinState[k] ? "disabled" : ""}>${signinState[k]
+          ? `Waiting - click Allow in the window on your Mac…` : `🔑 Sign in to ${SIGNIN_LABEL[k]}`}</button>`).join("")}</div>` : "");
+}
+async function signIn(which) {
+  signinState[which] = "running";
+  await api(`/api/signin/${which}`, { method: "POST" });
+  toast(`A ${SIGNIN_LABEL[which]} sign-in window opened on your Mac - choose the channel's account and click Allow`);
+  loadStatus();
+  const until = Date.now() + 10.5 * 60 * 1000;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const s = await api(`/api/signin/${which}`);
+    if (s.state === "done") { delete signinState[which]; toast(`Signed back in to ${SIGNIN_LABEL[which]} ✓`); renderAlerts(await api("/api/health/check", { method: "POST" })); return; }
+    if (s.state === "failed" || s.state === "idle") { delete signinState[which]; toast(`${SIGNIN_LABEL[which]} sign-in didn't finish: ${s.detail || "try again"}`); loadStatus(); return; }
+  }
+  delete signinState[which]; loadStatus();
 }
 $("#alerts").addEventListener("click", async (e) => {
+  const si = e.target.closest("[data-signin]");
+  if (si) { si.disabled = true; try { await signIn(si.dataset.signin); } catch { delete signinState[si.dataset.signin]; } return; }
   if (e.target.id !== "recheck") return;
   e.target.disabled = true;
   renderAlerts(await api("/api/health/check", { method: "POST" }));

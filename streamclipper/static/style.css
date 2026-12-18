@@ -211,3 +211,4 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .dc-line { fill: none; stroke: var(--ok); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .dc-fill { fill: rgba(34,197,94,.15); stroke: none; }
 .dc-100 { stroke: var(--muted); stroke-dasharray: 3 3; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.alert-actions { display: flex; gap: 8px; flex-wrap: wrap; }

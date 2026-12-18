@@ -967,6 +967,62 @@ async def run_cleanup():
     return await asyncio.to_thread(storage.cleanup)
 
 
+# ---- sign back in from the dashboard (YouTube / TikTok) ----
+SIGNIN = {"youtube": ("youtube_auth.py", ("YOUTUBE_REFRESH_TOKEN",)),
+          "tiktok": ("tiktok_auth.py", ("TIKTOK_REFRESH_TOKEN", "TIKTOK_OPEN_ID", "TIKTOK_TOKEN_SAVED_AT"))}
+_signin: dict = {}  # which -> {"proc", "started", "log", "applied"}
+
+
+@app.post("/api/signin/{which}")
+def signin_start(which: str):
+    """Run the same sign-in script as Terminal would: a Google/TikTok window opens on the Mac."""
+    if which not in SIGNIN:
+        raise HTTPException(404)
+    cur = _signin.get(which)
+    if cur and cur["proc"].poll() is None:
+        return {"state": "running"}
+    import subprocess
+    import sys
+
+    from .config import DATA_DIR
+
+    log = DATA_DIR / f"{which}_signin.log"
+    proc = subprocess.Popen([sys.executable, str(ROOT / "mac" / SIGNIN[which][0])], cwd=ROOT,
+                            stdout=log.open("w"), stderr=subprocess.STDOUT)
+    _signin[which] = {"proc": proc, "started": time.time(), "log": log, "applied": False}
+    return {"state": "running"}
+
+
+@app.get("/api/signin/{which}")
+async def signin_status(which: str):
+    cur = _signin.get(which)
+    if which not in SIGNIN or not cur:
+        return {"state": "idle"}
+    rc = cur["proc"].poll()
+    if rc is None:
+        if time.time() - cur["started"] > 600:  # nobody clicked Allow
+            cur["proc"].kill()
+            return {"state": "failed", "detail": "the sign-in window wasn't finished within 10 minutes - try again"}
+        return {"state": "running"}
+    if rc != 0:
+        tail = cur["log"].read_text(errors="ignore")[-300:] if cur["log"].exists() else ""
+        return {"state": "failed", "detail": tail.strip().splitlines()[-1] if tail.strip() else "sign-in failed"}
+    if not cur["applied"]:  # use the new sign-in right away - no restart
+        from . import config, publisher, tiktok
+
+        config.reload_env(*SIGNIN[which][1])
+        if which == "youtube":
+            publisher._token = None
+            health._last_youtube_check = 0.0
+        else:
+            tiktok._access = None
+        health.ok(which)
+        await health.check(monitor)
+        cur["applied"] = True
+        db.log(f"{which} sign-in renewed from the dashboard")
+    return {"state": "done"}
+
+
 @app.post("/api/health/check")
 async def health_check_now():
     await health.check(monitor)

@@ -21,6 +21,17 @@ def _load_dotenv() -> None:
 _load_dotenv()
 
 
+def reload_env(*keys: str) -> None:
+    """Pick up values a sign-in script just wrote to .env (the normal load never overwrites)."""
+    env_file = ROOT / ".env"
+    if not env_file.exists():
+        return
+    for line in env_file.read_text().splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep and key.strip() in keys:
+            os.environ[key.strip()] = value.strip().strip('"').strip("'")
+
+
 def env(name: str, default: str = "") -> str:
     return os.environ.get(name, default)
 
