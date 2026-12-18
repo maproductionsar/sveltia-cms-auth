@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800">
+  <rect width="800" height="800" fill="#ffd60a"/>
+  <!-- chat bubble with a spike/lightning inside -->
+  <path d="M215 235 Q215 190 260 190 H540 Q585 190 585 235 V475 Q585 520 540 520 H385 L290 610 L305 520 H260 Q215 520 215 475 Z" fill="#111"/>
+  <path d="M432 238 L330 382 H398 L366 482 L472 328 H402 Z" fill="#ffd60a"/>
+</svg>

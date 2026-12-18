@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800">
+  <rect width="800" height="800" fill="#ffd60a"/>
+  <path d="M170 230 Q170 185 215 185 H585 Q630 185 630 230 V500 Q630 545 585 545 H390 L295 635 L310 545 H215 Q170 545 170 500 Z" fill="#111"/>
+  <text x="400" y="440" text-anchor="middle" font-family="Inter Display, Inter, sans-serif" font-weight="900" font-size="190" letter-spacing="-8" fill="#ffd60a">SGM</text>
+</svg>

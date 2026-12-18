@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800">
+  <rect width="800" height="800" fill="#121318"/>
+  <g fill="none" stroke="#a3ff3f" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M190 280 V200 H270"/><path d="M530 200 H610 V280"/>
+    <path d="M610 520 V600 H530"/><path d="M270 600 H190 V520"/>
+  </g>
+  <text x="400" y="468" text-anchor="middle" font-family="Inter Display, Inter, sans-serif" font-weight="900" font-size="200" letter-spacing="-8" fill="#fff">SGM</text>
+  <circle cx="400" cy="232" r="22" fill="#ff3b3b"/>
+</svg>
